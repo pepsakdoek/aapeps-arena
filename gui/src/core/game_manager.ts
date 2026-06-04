@@ -2,7 +2,7 @@
  * @fileoverview Manages the overall state of a combat encounter.
  */
 
-import { Unit, MapGrid } from './game_models';
+import type { Unit, MapGrid } from './game_models';
 import { handlePlayerAction } from './combat_engine';
 import { getEnemyTurnAction } from './enemy_ai';
 import { processXPGain, allocateLevelUpPoints } from './progression_system';
@@ -75,8 +75,11 @@ export function nextTurn(state: CombatState): { state: CombatState, messages: st
         return { state, messages: log };
     }
 
-    const isPlayer = state.playerUnits.includes(currentUnit);
+    const isPlayer = state.playerUnits.some(p => p.id === currentUnit.id);
     
+    // --- NEW: Reset TU at start of turn ---
+    currentUnit.currentTU = currentUnit.totalTU || 2;
+
     currentUnit.learnedSkills.forEach(s => {
         if (s.currentCooldown > 0) s.currentCooldown--;
     });

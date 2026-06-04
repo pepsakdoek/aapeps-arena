@@ -2,7 +2,7 @@
  * @fileoverview Contains state machines and logic for controlling NPCs.
  */
 
-import { Unit, MapGrid } from './game_models';
+import type { Unit, MapGrid } from './game_models';
 import { getDistance } from './combat_engine';
 
 export function getEnemyTurnAction(enemy: Unit, map: MapGrid, playerUnits: Unit[]): { type: string, target: any, skillId?: string } {
@@ -16,7 +16,9 @@ export function getEnemyTurnAction(enemy: Unit, map: MapGrid, playerUnits: Unit[
     const nearestPlayer = alivePlayers[0];
     const dist = getDistance(enemy.currentX, enemy.currentY, nearestPlayer.currentX, nearestPlayer.currentY);
 
+    // 1. Try to use a skill if in range and unlocked
     const usableSkill = enemy.learnedSkills.find(s => 
+        enemy.level >= s.unlockLevel &&
         s.currentCooldown === 0 && 
         (s.costType !== 'mp' || enemy.currentMp >= s.baseCost) &&
         (s.range === -1 || dist <= s.range)

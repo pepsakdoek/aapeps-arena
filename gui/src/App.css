@@ -224,11 +224,30 @@ button.active {
   color: #ff3232;
 }
 
-button.locked {
-  background: #222;
-  border-color: #444;
-  color: #666;
-  cursor: not-allowed;
-  opacity: 0.6;
+.tu-container {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.tu-label {
+  font-size: 0.7rem;
+  font-weight: bold;
+  color: #ffcc00;
+  margin-right: 5px;
+}
+
+.tu-pip {
+  width: 12px;
+  height: 12px;
+  border: 1px solid #ffcc00;
+  background: rgba(255, 204, 0, 0.1);
+  transform: rotate(45deg);
+}
+
+.tu-pip.filled {
+  background: #ffcc00;
+  box-shadow: 0 0 10px #ffcc00;
 }
 

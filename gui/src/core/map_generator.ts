@@ -2,7 +2,7 @@
  * @fileoverview Handles procedural generation of the tactical map grid.
  */
 
-import { MapGrid, Tile, TileType } from './game_models';
+import type { MapGrid, Tile, TileType } from './game_models';
 
 export const TILE_TYPE: Record<string, TileType> = {
     WALKABLE: 'walkable',

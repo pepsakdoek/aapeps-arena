@@ -1,10 +1,12 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import './App.css'
 import TacticalScene from './TacticalScene'
 import ProgressionPanel from './ProgressionPanel'
 import { generateBasicMap } from './core/map_generator'
-import { initializeCombat, nextTurn, CombatState as CombatStateType } from './core/game_manager'
-import { Unit, CLASS_TEMPLATES, fighterSkills, mageSkills, assassinSkills, enchanterSkills, basicMeleeAttack } from './core/game_models'
+import { initializeCombat, nextTurn } from './core/game_manager'
+import type { CombatState as CombatStateType } from './core/game_manager'
+import type { Unit, Skill } from './core/game_models'
+import { CLASS_TEMPLATES, fighterSkills, mageSkills, assassinSkills, enchanterSkills, basicMeleeAttack } from './core/game_models'
 import { handlePlayerAction } from './core/combat_engine'
 
 function App() {
@@ -12,9 +14,9 @@ function App() {
   const [logs, setLogs] = useState<string[]>([])
   const [selectedSkillId, setSelectedSkillId] = useState<string | null>(null)
   const [isProgressionOpen, setIsProgressionOpen] = useState(false)
+  const [isProcessing, setIsProcessing] = useState(false)
 
   useEffect(() => {
-    // Initial Setup
     const map = generateBasicMap(8, 8);
     
     const createUnit = (id: string, name: string, charClass: any, skills: any, x: number, y: number): Unit => {
@@ -41,19 +43,61 @@ function App() {
       };
     };
 
-    const hero = createUnit('player_01', 'Grom', 'Fighter', fighterSkills, 0, 0);
-    const enemy = createUnit('enemy_01', 'Shadow Mage', 'Mage', mageSkills, 5, 5);
+    const hero = createUnit('player_01', 'Grom', 'Fighter', fighterSkills, 1, 1);
+    const enemy = createUnit('enemy_01', 'Shadow Mage', 'Mage', mageSkills, 6, 6);
 
     const initialState = initializeCombat([hero], [enemy], map);
     setCombatState(initialState);
     setLogs(["Welcome to XCom Fantasy!", "Defeat the Shadow Mage."]);
   }, [])
 
-  const handleTileClick = (x: number, y: number) => {
-    if (!combatState || combatState.isBattleOver || isProgressionOpen) return;
+  const processTurns = useCallback(async (state: CombatStateType) => {
+    if (state.isBattleOver || isProcessing) return;
+    
+    setIsProcessing(true);
+    let currentState = { ...state };
+    let totalMessages: string[] = [];
 
-    const currentUnit = combatState.turnOrder[state_index(combatState)];
-    const isPlayer = combatState.playerUnits.includes(currentUnit);
+    // Process turns until it's a player unit's turn or battle is over
+    while (!currentState.isBattleOver) {
+        const currentUnit = currentState.turnOrder[currentState.currentTurnIndex];
+        const isPlayer = currentState.playerUnits.some(p => p.id === currentUnit.id);
+
+        if (isPlayer && currentUnit.currentHp > 0) {
+            // It's the player's turn to act
+            break;
+        }
+
+        // AI Turn or dead unit skip
+        const result = nextTurn(currentState);
+        currentState = { ...result.state };
+        totalMessages = [...totalMessages, ...result.messages];
+        
+        // Brief delay to allow animations to "breathe"
+        await new Promise(r => setTimeout(r, 800));
+        setCombatState({ ...currentState });
+        setLogs(prev => [...prev, ...result.messages]);
+    }
+
+    setIsProcessing(false);
+  }, [isProcessing]);
+
+  // Initial check to see if we start on an AI turn
+  useEffect(() => {
+    if (combatState && !combatState.isBattleOver && !isProcessing) {
+        const currentUnit = combatState.turnOrder[combatState.currentTurnIndex];
+        const isPlayer = combatState.playerUnits.some(p => p.id === currentUnit.id);
+        if (!isPlayer || currentUnit.currentHp <= 0) {
+            processTurns(combatState);
+        }
+    }
+  }, [combatState, isProcessing, processTurns]);
+
+  const handleTileClick = async (x: number, y: number) => {
+    if (!combatState || combatState.isBattleOver || isProgressionOpen || isProcessing) return;
+
+    const currentUnit = combatState.turnOrder[combatState.currentTurnIndex];
+    const isPlayer = combatState.playerUnits.some(p => p.id === currentUnit.id);
 
     if (!isPlayer) return;
 
@@ -66,19 +110,32 @@ function App() {
     }
 
     const result = handlePlayerAction(currentUnit, combatState.map, action);
-    
     setLogs(prev => [...prev, `[PLAYER] ${result.message}`]);
 
     if (result.success) {
       setSelectedSkillId(null);
-      let currentState = { ...combatState };
-      const { state: nextState, messages } = nextTurn(currentState);
-      setCombatState({ ...nextState });
-      setLogs(prev => [...prev, ...messages]);
+      
+      // Check if unit is out of TUs
+      if (currentUnit.currentTU <= 0) {
+          setLogs(prev => [...prev, `${currentUnit.name} is out of TUs. Ending turn.`]);
+          const turnResult = nextTurn({ ...combatState });
+          setCombatState({ ...turnResult.state });
+          setLogs(prev => [...prev, ...turnResult.messages]);
+      } else {
+          // Just refresh state to show new position/TU count
+          setCombatState({ ...combatState });
+      }
+    } else {
+        setCombatState({ ...combatState });
     }
   };
 
-  const state_index = (state: CombatStateType) => state.currentTurnIndex;
+  const endTurn = () => {
+    if (!combatState || isProcessing) return;
+    const result = nextTurn(combatState);
+    setCombatState({ ...result.state });
+    setLogs(prev => [...prev, ...result.messages]);
+  };
 
   const handleUnitUpdate = (updatedUnit: Unit) => {
     if (!combatState) return;
@@ -88,7 +145,7 @@ function App() {
   };
 
   const currentUnit = combatState?.turnOrder[combatState.currentTurnIndex];
-  const isPlayerTurn = combatState && currentUnit && combatState.playerUnits.includes(currentUnit);
+  const isPlayerTurn = combatState && currentUnit && combatState.playerUnits.some(p => p.id === currentUnit.id);
   const heroUnit = combatState?.playerUnits[0];
 
   return (
@@ -106,15 +163,21 @@ function App() {
               </div>
               <div className="stat-bars">
                 <div className="bar-container">
-                  <div className="bar hp" style={{ width: `${(currentUnit.currentHp / currentUnit.maxHp) * 100}%` }}></div>
+                  <div className="bar hp" style={{ width: `${(currentUnit.currentHp / (currentUnit.maxHp || 1)) * 100}%` }}></div>
                   <span>HP: {currentUnit.currentHp}/{currentUnit.maxHp}</span>
                 </div>
                 {currentUnit.maxMp > 0 && (
                   <div className="bar-container">
-                    <div className="bar mp" style={{ width: `${(currentUnit.currentMp / currentUnit.maxMp) * 100}%` }}></div>
+                    <div className="bar mp" style={{ width: `${(currentUnit.currentMp / (currentUnit.maxMp || 1)) * 100}%` }}></div>
                     <span>MP: {currentUnit.currentMp}/{currentUnit.maxMp}</span>
                   </div>
                 )}
+                <div className="tu-container">
+                    <span className="tu-label">TU:</span>
+                    {Array.from({ length: currentUnit.totalTU }).map((_, i) => (
+                        <div key={i} className={`tu-pip ${i < currentUnit.currentTU ? 'filled' : ''}`}></div>
+                    ))}
+                </div>
               </div>
               {currentUnit.statusEffects.length > 0 && (
                 <div className="status-container">
@@ -157,7 +220,7 @@ function App() {
         
         {!combatState?.isBattleOver && (
           <div className="action-panel">
-            {isPlayerTurn && currentUnit.learnedSkills.map(skill => {
+            {isPlayerTurn && !isProcessing && currentUnit.learnedSkills.map(skill => {
               const isLocked = currentUnit.level < skill.unlockLevel;
               return (
                 <button 
@@ -171,16 +234,12 @@ function App() {
                 </button>
               );
             })}
-            {isPlayerTurn && (
-              <button onClick={() => {
-                if (combatState) {
-                  setSelectedSkillId(null);
-                  const { state: nextState, messages } = nextTurn({ ...combatState });
-                  setCombatState({ ...nextState });
-                  setLogs(prev => [...prev, ...messages]);
-                }
-              }}>Wait</button>
-            )}
+            <button 
+                disabled={isProcessing}
+                onClick={endTurn}
+            >
+                {isPlayerTurn ? "End Turn" : "Wait for AI..."}
+            </button>
             <button className="prog-toggle-btn" onClick={() => setIsProgressionOpen(true)}>Character</button>
           </div>
         )}

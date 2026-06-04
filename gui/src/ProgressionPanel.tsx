@@ -1,5 +1,6 @@
 import React from 'react';
-import { Unit, PASSIVE_TREE } from './core/game_models';
+import type { Unit } from './core/game_models';
+import { PASSIVE_TREE } from './core/game_models';
 import { spendAttributePoint, spendPassivePoint } from './core/progression_system';
 import './ProgressionPanel.css';
 

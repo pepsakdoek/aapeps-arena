@@ -71,6 +71,8 @@ export interface Unit {
         attribute: number;
     };
     moveRange: number;
+    totalTU: number;
+    currentTU: number;
     currentX: number;
     currentY: number;
     learnedSkills: Skill[];
@@ -85,12 +87,6 @@ export interface Unit {
     };
 }
 
-export interface MapGrid {
-    width: number;
-    height: number;
-    tiles: Tile[];
-}
-
 export interface Tile {
     x: number;
     y: number;
@@ -98,30 +94,44 @@ export interface Tile {
     occupantId: string | null;
 }
 
+export interface MapGrid {
+    width: number;
+    height: number;
+    tiles: Tile[];
+}
+
 export const CLASS_TEMPLATES: Record<UnitClass, Partial<Unit>> = {
     Fighter: {
         maxHp: 25,
         maxMp: 0,
         stats: { strength: 14, intelligence: 4, constitution: 14, initiative: 8, armor: 10, magicResist: 5 },
-        moveRange: 3
+        moveRange: 3,
+        totalTU: 2,
+        currentTU: 2
     },
     Mage: {
         maxHp: 15,
         maxMp: 30,
         stats: { strength: 4, intelligence: 16, constitution: 8, initiative: 12, armor: 0, magicResist: 15 },
-        moveRange: 3
+        moveRange: 3,
+        totalTU: 2,
+        currentTU: 2
     },
     Assassin: {
         maxHp: 18,
         maxMp: 15,
         stats: { strength: 12, intelligence: 8, constitution: 10, initiative: 18, armor: 5, magicResist: 5 },
-        moveRange: 4
+        moveRange: 4,
+        totalTU: 2,
+        currentTU: 2
     },
     Enchanter: {
         maxHp: 20,
         maxMp: 25,
         stats: { strength: 8, intelligence: 12, constitution: 12, initiative: 11, armor: 5, magicResist: 10 },
-        moveRange: 3
+        moveRange: 3,
+        totalTU: 2,
+        currentTU: 2
     }
 };
 

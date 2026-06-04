@@ -2,13 +2,17 @@
  * @fileoverview Core engine responsible for managing turn-based combat logic.
  */
 
-import { Unit, Skill, MapGrid, Tile } from './game_models';
+import type { Unit, Skill, MapGrid, Tile } from './game_models';
 
 export function getDistance(x1: number, y1: number, x2: number, y2: number): number {
     return Math.max(Math.abs(x1 - x2), Math.abs(y1 - y2));
 }
 
 export function attemptMove(unit: Unit, map: MapGrid, targetCoords: { x: number, y: number }): { success: boolean, message: string } {
+    if (unit.currentTU <= 0) {
+        return { success: false, message: "Not enough Time Units (TU)!" };
+    }
+
     const distance = getDistance(unit.currentX, unit.currentY, targetCoords.x, targetCoords.y);
 
     if (distance > unit.moveRange) {
@@ -27,19 +31,31 @@ export function attemptMove(unit: Unit, map: MapGrid, targetCoords: { x: number,
         return { success: false, message: `Cannot move to (${targetCoords.x}, ${targetCoords.y}): Tile is occupied by ${targetTile.occupantId}.` };
     }
 
+    // Update the map grid occupancy
     const oldTile = map.tiles.find(t => t.x === unit.currentX && t.y === unit.currentY);
     if (oldTile) {
         oldTile.occupantId = null;
     }
 
-    targetTile.occupantId = unit.id;
     unit.currentX = targetCoords.x;
     unit.currentY = targetCoords.y;
+    
+    const newTile = map.tiles.find(t => t.x === targetCoords.x && t.y === targetCoords.y);
+    if (newTile) {
+        newTile.occupantId = unit.id;
+    }
+
+    // Deduct TU
+    unit.currentTU -= 1;
 
     return { success: true, message: `${unit.name} moves to (${targetCoords.x}, ${targetCoords.y}).` };
 }
 
 export function executeSkill(actingUnit: Unit, skill: Skill, target: any, map: MapGrid): { success: boolean, message: string } {
+    if (actingUnit.currentTU <= 0) {
+        return { success: false, message: "Not enough Time Units (TU)!" };
+    }
+
     if (skill.currentCooldown > 0) {
         return { success: false, message: `${skill.name} is on cooldown for ${skill.currentCooldown} more turns.` };
     }

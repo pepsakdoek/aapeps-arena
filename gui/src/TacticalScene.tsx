@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Engine, Scene, ArcRotateCamera, Vector3, HemisphericLight, MeshBuilder, StandardMaterial, Color3, ActionManager, ExecuteCodeAction, Mesh, Animation } from '@babylonjs/core';
-import { MapGrid, Unit } from './core/game_models';
+import type { MapGrid, Unit, TileType } from './core/game_models';
 
 interface TacticalSceneProps {
     map: MapGrid;
@@ -51,13 +51,14 @@ const TacticalScene: React.FC<TacticalSceneProps> = ({ map, playerUnits, enemyUn
         map.tiles.forEach(tile => {
             const isObstacle = tile.type === 'obstacle';
             const box = MeshBuilder.CreateBox(`tile_${tile.x}_${tile.y}`, {
-                size: 0.95,
-                height: isObstacle ? 1 : 0.1
+                width: 0.9,
+                depth: 0.9,
+                height: isObstacle ? 1 : 0.05
             }, scene);
 
             box.position.x = tile.x + offsetX;
             box.position.z = tile.y + offsetY;
-            box.position.y = isObstacle ? 0.5 : 0;
+            box.position.y = isObstacle ? 0.5 : -0.05;
             box.material = isObstacle ? obstacleMat : walkableMat;
 
             if (!isObstacle) {

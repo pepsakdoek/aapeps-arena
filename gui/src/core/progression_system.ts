@@ -2,7 +2,8 @@
  * @fileoverview Manages all character progression mechanics.
  */
 
-import { Unit, PASSIVE_TREE } from './game_models';
+import type { Unit } from './game_models';
+import { PASSIVE_TREE } from './game_models';
 
 export function calculateNextLevelXp(currentLevel: number): number {
     const base = 100;
