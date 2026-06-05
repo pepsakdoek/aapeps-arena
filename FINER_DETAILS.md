@@ -9,17 +9,24 @@ This file tracks improvements and bugs identified during development, categorize
 - [ ] **Squad Control (2+ Units):** Implement logic to allow player to cycle between and control multiple units in a single encounter.
 - [ ] **Character Selection:** UI to choose your class (Fighter, Mage, Assassin, Enchanter) before spawning.
 - [ ] **Main Menu:** A starting screen to manage the game flow.
-- [ ] **Mage Elemental Combos:** 
-    - [ ] **Vaporize:** Fire + Ice = Explosion.
-    - [ ] **Freeze:** 2x Chill = Stun.
+- [ ] **Mobile Testing:** Document process for trying it on a phone, and 'saving' / 'installing' it to your local device
+
 
 ## 🟢 Not Urgent (Future Polish)
 - [ ] **Reactive Actions (Overwatch):** Spend remaining TUs to act during the enemy's turn.
 - [ ] **Cover Concept:** Dynamic defense bonuses based on adjacent obstacles.
 - [ ] **Destructible Terrain:** Skills/items that can destroy 'obstacle' tiles.
 - [ ] **Free Actions:** Non-TU actions like changing unit facing (if mechanics require).
+- [ ] **Bigger and better maps:** Maps needs to become more complex and bigger, because if you control 2+ characters the maps needs to be bigger
+    - [ ] **Obstacle types:** More obstacles, trees? 'Thin' walls (both sides can be moved to but blocks movement)
+    - [ ] **Multiple Levels:** XCom has the concept of height advantage, this will make things a lot more complex but could make the game a lot more in depth
+- [ ] **Item Inventory/Equipment:** Be able to improve items / equip them. Will need UI.
 - [ ] **Multi-Level Maps:** Support for 2-story buildings/verticality.
 - [ ] **Icons:** Icons for abilities, and other UI elements.
+- [ ] **Implement other classes:** Implement the Assasin and the Enchanter.
+- [ ] **Mage Elemental Combos:** 
+    - [ ] **Vaporize:** Fire + Ice = Explosion.
+    - [ ] **Freeze:** 2x Chill = Stun.
 
 ## 🐞 Completed / Fixed
 - [x] **AI Ignoring Level Requirements:** Fixed in `enemy_ai.ts`.
