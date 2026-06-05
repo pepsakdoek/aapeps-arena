@@ -40,7 +40,6 @@ const TacticalScene: React.FC<TacticalSceneProps> = ({ map, playerUnits, enemyUn
         const light = new HemisphericLight("light", new Vector3(0, 1, 0), scene);
         light.intensity = 0.7;
 
-        // Hover Mesh
         const hoverBox = MeshBuilder.CreateBox("hoverBox", { size: 0.9, height: 0.2 }, scene);
         const hoverMat = new StandardMaterial("hoverMat", scene);
         hoverMat.diffuseColor = new Color3(1, 1, 1);
@@ -53,7 +52,6 @@ const TacticalScene: React.FC<TacticalSceneProps> = ({ map, playerUnits, enemyUn
         const offsetX = -(map.width - 1) / 2;
         const offsetY = -(map.height - 1) / 2;
 
-        // Render Map Tiles
         map.tiles.forEach(tile => {
             const isObstacle = tile.type === 'obstacle';
             const box = MeshBuilder.CreateBox(`tile_${tile.x}_${tile.y}`, {
@@ -75,7 +73,8 @@ const TacticalScene: React.FC<TacticalSceneProps> = ({ map, playerUnits, enemyUn
                     const pickInfo = pointerInfo.pickInfo;
                     if (pickInfo?.hit && pickInfo.pickedMesh && pickInfo.pickedMesh.name.startsWith('tile_')) {
                         const meta = pickInfo.pickedMesh.metadata;
-                        if (meta && !meta.isObstacle && pickInfo.pickedMesh.isVisible) {
+                        // Always allow hover box on any non-obstacle tile
+                        if (meta && !meta.isObstacle) {
                             hoverBox.position.x = pickInfo.pickedMesh.position.x;
                             hoverBox.position.z = pickInfo.pickedMesh.position.z;
                             hoverBox.position.y = 0.1;
@@ -96,9 +95,11 @@ const TacticalScene: React.FC<TacticalSceneProps> = ({ map, playerUnits, enemyUn
                             targetX = pick.pickedMesh.metadata.x;
                             targetY = pick.pickedMesh.metadata.y;
                         } else if (pick.pickedMesh.name.startsWith('unit_')) {
+                            // Fix: Use absolutePosition to find the tile beneath the unit
+                            const absPos = pick.pickedMesh.absolutePosition;
                             const tileMesh = Array.from(tileMeshesRef.current.values()).find(t => 
-                                Math.abs(t.position.x - pick.pickedMesh!.position.x) < 0.1 && 
-                                Math.abs(t.position.z - pick.pickedMesh!.position.z) < 0.1
+                                Math.abs(t.position.x - absPos.x) < 0.1 && 
+                                Math.abs(t.position.z - absPos.z) < 0.1
                             );
                             if (tileMesh) {
                                 targetX = tileMesh.metadata.x;
@@ -127,12 +128,10 @@ const TacticalScene: React.FC<TacticalSceneProps> = ({ map, playerUnits, enemyUn
         };
     }, [map.width, map.height]);
 
-    // Update Highlights & Fog of War
     useEffect(() => {
         const scene = sceneRef.current;
         if (!scene || !currentUnit) return;
 
-        // Materials Cache
         const mats = {
             walkable: new StandardMaterial("walkable", scene),
             obstacle: new StandardMaterial("obstacle", scene),
@@ -145,21 +144,17 @@ const TacticalScene: React.FC<TacticalSceneProps> = ({ map, playerUnits, enemyUn
 
         mats.walkable.diffuseColor = new Color3(0.2, 0.4, 0.8);
         mats.walkable.emissiveColor = new Color3(0.05, 0.1, 0.2);
-
         mats.obstacle.diffuseColor = new Color3(0.4, 0.4, 0.4);
-
-        mats.fog.diffuseColor = new Color3(0.1, 0.1, 0.2);
+        
+        mats.fog.diffuseColor = new Color3(0.3, 0.3, 0.5);
         mats.fog.alpha = 0.5;
 
         mats.blue.diffuseColor = new Color3(0.2, 0.4, 1.0);
         mats.blue.emissiveColor = new Color3(0, 0.2, 0.5);
-
         mats.yellow.diffuseColor = new Color3(1.0, 0.8, 0.2);
         mats.yellow.emissiveColor = new Color3(0.5, 0.4, 0);
-
         mats.red.diffuseColor = new Color3(1.0, 0.2, 0.2);
         mats.red.emissiveColor = new Color3(0.5, 0, 0);
-
         mats.confirm.diffuseColor = new Color3(0.2, 1.0, 0.2);
         mats.confirm.emissiveColor = new Color3(0, 0.5, 0);
 
@@ -168,7 +163,6 @@ const TacticalScene: React.FC<TacticalSceneProps> = ({ map, playerUnits, enemyUn
             const tile = map.tiles.find(t => t.x === x && t.y === y);
             if (!tile) return;
 
-            // Fog of War Logic
             if (!tile.isVisible && !tile.isExplored) {
                 mesh.isVisible = false;
                 return;
@@ -182,13 +176,14 @@ const TacticalScene: React.FC<TacticalSceneProps> = ({ map, playerUnits, enemyUn
             }
 
             const dist = getDistance(currentUnit.currentX, currentUnit.currentY, x, y);
+            const sprintRange = currentUnit.moveRange * 2 + 1;
 
             if (!tile.isVisible) {
                 mesh.material = mats.fog;
             } else if (actionMode === 'MOVE') {
                 if (dist <= currentUnit.moveRange && currentUnit.currentTU >= 1) {
                     mesh.material = mats.blue;
-                } else if (dist <= currentUnit.moveRange * 2 && currentUnit.currentTU >= 2) {
+                } else if (dist <= sprintRange && currentUnit.currentTU >= 2) {
                     mesh.material = mats.yellow;
                 } else {
                     mesh.material = tile.type === 'obstacle' ? mats.obstacle : mats.walkable;
@@ -207,7 +202,6 @@ const TacticalScene: React.FC<TacticalSceneProps> = ({ map, playerUnits, enemyUn
 
     }, [actionMode, selectedSkillId, currentUnit, pendingMoveCoords, map.tiles]);
 
-    // Handle Unit Updates
     useEffect(() => {
         const scene = sceneRef.current;
         if (!scene) return;
@@ -226,21 +220,36 @@ const TacticalScene: React.FC<TacticalSceneProps> = ({ map, playerUnits, enemyUn
             const isVisible = isPlayer || (tile?.isVisible ?? false);
 
             if (!mesh) {
-                mesh = MeshBuilder.CreateSphere(`unit_${unit.id}`, { diameter: 0.7 }, scene);
+                mesh = new Mesh(`unit_root_${unit.id}`, scene);
                 mesh.position.y = 0.5;
-                const mat = new StandardMaterial(`mat_${unit.id}`, scene);
-                mat.diffuseColor = isPlayer ? new Color3(0, 1, 0.5) : new Color3(1, 0.2, 0.2);
-                mesh.material = mat;
                 mesh.position.x = targetX;
                 mesh.position.z = targetZ;
+
+                const sphere = MeshBuilder.CreateSphere(`unit_${unit.id}`, { diameter: 0.7 }, scene);
+                sphere.parent = mesh;
+                
+                const indicator = MeshBuilder.CreateCylinder(`unit_dir_${unit.id}`, { diameterTop: 0, diameterBottom: 0.3, height: 0.4, tessellation: 3 }, scene);
+                indicator.parent = mesh;
+                indicator.position.z = 0.4;
+                indicator.rotation.x = Math.PI / 2;
+                
+                const mat = new StandardMaterial(`mat_${unit.id}`, scene);
+                mat.diffuseColor = isPlayer ? new Color3(0, 1, 0.5) : new Color3(1, 0.2, 0.2);
+                sphere.material = mat;
+                indicator.material = mat;
+
                 unitMeshesRef.current.set(unit.id, mesh);
             } else {
                 if (mesh.position.x !== targetX || mesh.position.z !== targetZ) {
+                    const direction = new Vector3(targetX - mesh.position.x, 0, targetZ - mesh.position.z);
+                    if (direction.length() > 0.01) {
+                        const angle = Math.atan2(direction.x, direction.z);
+                        mesh.rotation.y = angle;
+                    }
                     animateMovement(mesh, new Vector3(targetX, 0.5, targetZ), scene);
                 }
             }
 
-            // Visibility & Death
             mesh.isVisible = isVisible;
             mesh.visibility = unit.currentHp <= 0 ? 0.3 : 1.0;
         });

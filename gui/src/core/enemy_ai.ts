@@ -3,8 +3,15 @@
  */
 
 import type { Unit, MapGrid } from './game_models';
-import { getDistance } from './combat_engine';
+import { getDistance, findPath } from './combat_engine';
 
+/**
+ * Determines the next action for an enemy unit.
+ * @param {Unit} enemy - The enemy unit whose turn it is.
+ * @param {MapGrid} map - The current battlefield map.
+ * @param {Unit[]} playerUnits - List of active player units.
+ * @returns {{type: string, target: any, skillId?: string}} The determined action payload.
+ */
 export function getEnemyTurnAction(enemy: Unit, map: MapGrid, playerUnits: Unit[]): { type: string, target: any, skillId?: string } {
     const alivePlayers = playerUnits.filter(u => u.currentHp > 0);
     if (alivePlayers.length === 0) {
@@ -16,7 +23,6 @@ export function getEnemyTurnAction(enemy: Unit, map: MapGrid, playerUnits: Unit[
     const nearestPlayer = alivePlayers[0];
     const dist = getDistance(enemy.currentX, enemy.currentY, nearestPlayer.currentX, nearestPlayer.currentY);
 
-    // 1. Try to use a skill if in range and unlocked
     const usableSkill = enemy.learnedSkills.find(s => 
         enemy.level >= s.unlockLevel &&
         s.currentCooldown === 0 && 
@@ -29,20 +35,12 @@ export function getEnemyTurnAction(enemy: Unit, map: MapGrid, playerUnits: Unit[
     }
 
     if (dist > 1) {
-        const dx = Math.sign(nearestPlayer.currentX - enemy.currentX);
-        const dy = Math.sign(nearestPlayer.currentY - enemy.currentY);
-        
-        const targets = [
-            { x: enemy.currentX + dx, y: enemy.currentY + dy },
-            { x: enemy.currentX + dx, y: enemy.currentY },
-            { x: enemy.currentX, y: enemy.currentY + dy }
-        ];
-
-        for (const target of targets) {
-            const tile = map.tiles.find(t => t.x === target.x && t.y === target.y);
-            if (tile && tile.type === 'walkable' && (!tile.occupantId || tile.occupantId === enemy.id)) {
-                return { type: 'move', target: target };
-            }
+        // Use pathfinding to move towards player
+        const path = findPath(enemy.currentX, enemy.currentY, nearestPlayer.currentX, nearestPlayer.currentY, map);
+        if (path && path.length > 0) {
+            // AI moves as far as its moveRange allows in 1 action
+            const target = path[Math.min(path.length - 1, enemy.moveRange - 1)];
+            return { type: 'move', target };
         }
     }
 

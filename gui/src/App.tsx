@@ -21,7 +21,9 @@ function App() {
   const [isProcessing, setIsProcessing] = useState(false)
 
   useEffect(() => {
-    const map = generateBasicMap(8, 8);
+    // Define spawn points
+    const spawnPoints = [{x: 1, y: 1}, {x: 6, y: 6}];
+    const map = generateBasicMap(8, 8, spawnPoints);
     
     const createUnit = (id: string, name: string, charClass: any, skills: any, x: number, y: number): Unit => {
       const template = CLASS_TEMPLATES[charClass];
@@ -94,8 +96,12 @@ function App() {
     if (!combatState || combatState.isBattleOver || isProgressionOpen || isProcessing) return;
 
     if (actionMode === 'MOVE' || actionMode === 'CONFIRM_MOVE') {
-        setPendingMoveCoords({x, y});
-        setActionMode('CONFIRM_MOVE');
+        const tile = combatState.map.tiles.find(t => t.x === x && t.y === y);
+        // Allow move selection to ANY tile on the grid
+        if (tile) {
+            setPendingMoveCoords({x, y});
+            setActionMode('CONFIRM_MOVE');
+        }
         return;
     }
 

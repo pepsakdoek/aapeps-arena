@@ -10,7 +10,7 @@ export const TILE_TYPE: Record<string, TileType> = {
     ENCOUNTER: 'encounter_trigger'
 };
 
-export function generateBasicMap(width: number, height: number): MapGrid {
+export function generateBasicMap(width: number, height: number, safeTiles: {x: number, y: number}[] = []): MapGrid {
     let tiles: Tile[] = [];
     let success = false;
     let attempts = 0;
@@ -21,12 +21,19 @@ export function generateBasicMap(width: number, height: number): MapGrid {
         tiles = [];
         for (let y = 0; y < height; y++) {
             for (let x = 0; x < width; x++) {
-                const isObstacle = Math.random() < 0.3 && !(x === 0 && y === 0) && !(x === width - 1 && y === height - 1);
+                const isSafe = safeTiles.some(st => st.x === x && st.y === y) || 
+                               (x === 0 && y === 0) || 
+                               (x === width - 1 && y === height - 1);
+
+                const isObstacle = !isSafe && Math.random() < 0.3;
+                
                 tiles.push({
                     x: x,
                     y: y,
                     type: isObstacle ? TILE_TYPE.OBSTACLE : TILE_TYPE.WALKABLE,
-                    occupantId: null
+                    occupantId: null,
+                    isVisible: false,
+                    isExplored: false
                 });
             }
         }

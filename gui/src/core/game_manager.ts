@@ -2,7 +2,7 @@
  * @fileoverview Manages the overall state of a combat encounter.
  */
 
-import type { Unit, MapGrid, CombatState as CombatStateType } from './game_models';
+import type { Unit, MapGrid } from './game_models';
 import { handlePlayerAction, hasLineOfSight, getDistance } from './combat_engine';
 import { getEnemyTurnAction } from './enemy_ai';
 import { processXPGain, allocateLevelUpPoints } from './progression_system';
@@ -23,16 +23,13 @@ export interface CombatState {
  * Updates tile visibility based on player units' positions and vision ranges.
  */
 export function updateVisibility(state: CombatState) {
-    // 1. Reset current visibility
     state.map.tiles.forEach(t => t.isVisible = false);
 
-    // 2. Calculate visibility for each player unit
     state.playerUnits.forEach(unit => {
         if (unit.currentHp <= 0) return;
 
         state.map.tiles.forEach(tile => {
             const dist = getDistance(unit.currentX, unit.currentY, tile.x, tile.y);
-            // Default vision range to 5 if not specified
             const range = unit.visionRange || 5;
             if (dist <= range) {
                 if (hasLineOfSight(unit.currentX, unit.currentY, tile.x, tile.y, state.map)) {
@@ -82,10 +79,8 @@ export function nextTurn(state: CombatState): { state: CombatState, messages: st
         return nextTurn(state);
     }
 
-    // Refresh visibility at start of turn
     updateVisibility(state);
 
-    // --- Status Effect Processing ---
     currentUnit.statusEffects.forEach((s) => {
         if (s.onTick) s.onTick(currentUnit);
         s.duration--;

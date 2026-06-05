@@ -8,49 +8,83 @@ export function getDistance(x1: number, y1: number, x2: number, y2: number): num
     return Math.max(Math.abs(x1 - x2), Math.abs(y1 - y2));
 }
 
-export function attemptMove(unit: Unit, map: MapGrid, targetCoords: { x: number, y: number }): { success: boolean, message: string } {
+/**
+ * Finds a path between two points using BFS (suitable for small grids).
+ */
+export function findPath(x0: number, y0: number, x1: number, y1: number, map: MapGrid): {x: number, y: number}[] | null {
+    const queue: {x: number, y: number, path: {x: number, y: number}[]}[] = [{x: x0, y: y0, path: []}];
+    const visited = new Set<string>();
+    visited.add(`${x0},${y0}`);
+
+    while (queue.length > 0) {
+        const {x, y, path} = queue.shift()!;
+
+        if (x === x1 && y === y1) return path;
+
+        // 8-way movement
+        for (let dx = -1; dx <= 1; dx++) {
+            for (let dy = -1; dy <= 1; dy++) {
+                if (dx === 0 && dy === 0) continue;
+                const nx = x + dx;
+                const ny = y + dy;
+                const key = `${nx},${ny}`;
+
+                if (nx >= 0 && nx < map.width && ny >= 0 && ny < map.height && !visited.has(key)) {
+                    const tile = map.tiles.find(t => t.x === nx && t.y === ny);
+                    // Pathfinding should respect obstacles and other units
+                    if (tile && tile.type === 'walkable' && !tile.occupantId) {
+                        visited.add(key);
+                        queue.push({x: nx, y: ny, path: [...path, {x: nx, y: ny}]});
+                    } else if (nx === x1 && ny === y1 && tile?.occupantId) {
+                        // Can target an occupied tile but cannot end there (already handled by queue)
+                        visited.add(key);
+                    }
+                }
+            }
+        }
+    }
+    return null;
+}
+
+export function attemptMove(unit: Unit, map: MapGrid, targetCoords: { x: number, y: number }): { success: boolean, message: string, path?: {x: number, y: number}[] } {
     if (unit.currentTU <= 0) {
         return { success: false, message: "Not enough Time Units (TU)!" };
     }
 
-    const distance = getDistance(unit.currentX, unit.currentY, targetCoords.x, targetCoords.y);
-    const tuCost = Math.ceil(distance / unit.moveRange);
+    const path = findPath(unit.currentX, unit.currentY, targetCoords.x, targetCoords.y, map);
+    if (!path) {
+        return { success: false, message: "No path to destination!" };
+    }
+
+    const totalDistance = path.length;
+    // Sprint bonus: 2-TU move gives +1 range over two 1-TU moves
+    const sprintRange = unit.moveRange * 2 + 1;
+    
+    let tuCost: number;
+    if (totalDistance <= unit.moveRange) {
+        tuCost = 1;
+    } else if (totalDistance <= sprintRange) {
+        tuCost = 2;
+    } else {
+        return { success: false, message: "Target is too far!" };
+    }
 
     if (tuCost > unit.currentTU) {
-        return { success: false, message: `Target is too far! (${distance} tiles away, cost: ${tuCost} TU, have: ${unit.currentTU})` };
+        return { success: false, message: `Target is too far for remaining TU (${tuCost} TU required, have ${unit.currentTU})` };
     }
 
-    const targetTile = map.tiles.find(t => t.x === targetCoords.x && t.y === targetCoords.y);
-    // ... rest of validation logic ...
-
-    if (!targetTile) {
-        return { success: false, message: `Cannot move to (${targetCoords.x}, ${targetCoords.y}): Tile does not exist.` };
-    }
-    if (targetTile.type !== 'walkable') {
-        return { success: false, message: `Cannot move to (${targetCoords.x}, ${targetCoords.y}): Tile is a ${targetTile.type}.` };
-    }
-    if (targetTile.occupantId && targetTile.occupantId !== unit.id) {
-        return { success: false, message: `Cannot move to (${targetCoords.x}, ${targetCoords.y}): Tile is occupied by ${targetTile.occupantId}.` };
-    }
-
-    // Update the map grid occupancy
+    // Execute Move
     const oldTile = map.tiles.find(t => t.x === unit.currentX && t.y === unit.currentY);
-    if (oldTile) {
-        oldTile.occupantId = null;
-    }
+    if (oldTile) oldTile.occupantId = null;
 
     unit.currentX = targetCoords.x;
     unit.currentY = targetCoords.y;
-    
-    const newTile = map.tiles.find(t => t.x === targetCoords.x && t.y === targetCoords.y);
-    if (newTile) {
-        newTile.occupantId = unit.id;
-    }
-
-    // Deduct TU
     unit.currentTU -= tuCost;
 
-    return { success: true, message: `${unit.name} moves to (${targetCoords.x}, ${targetCoords.y}).` };
+    const newTile = map.tiles.find(t => t.x === unit.currentX && t.y === unit.currentY);
+    if (newTile) newTile.occupantId = unit.id;
+
+    return { success: true, message: `${unit.name} moved to (${targetCoords.x}, ${targetCoords.y}).`, path };
 }
 
 /**
@@ -71,7 +105,6 @@ export function hasLineOfSight(x0: number, y0: number, x1: number, y1: number, m
     for (; n > 0; --n) {
         if (x === x1 && y === y1) return true;
 
-        // Don't check the start tile
         if (x !== x0 || y !== y0) {
             const tile = map.tiles.find(t => t.x === x && t.y === y);
             if (tile && tile.type === 'obstacle') return false;
@@ -106,7 +139,6 @@ export function executeSkill(actingUnit: Unit, skill: Skill, target: any, map: M
     const targetX = target.currentX !== undefined ? target.currentX : target.x;
     const targetY = target.currentY !== undefined ? target.currentY : target.y;
 
-    // --- NEW: Line of Sight Check for Ranged/Area Skills ---
     if (skill.targetType === 'ranged' || skill.targetType === 'area') {
         if (!hasLineOfSight(actingUnit.currentX, actingUnit.currentY, targetX, targetY, map)) {
             return { success: false, message: `Target is blocked by an obstacle!` };
@@ -125,9 +157,7 @@ export function executeSkill(actingUnit: Unit, skill: Skill, target: any, map: M
         actingUnit.currentMp -= skill.baseCost;
     }
 
-    // Deduct TU
     actingUnit.currentTU -= 1;
-
     skill.currentCooldown = skill.cooldown;
     const result = skill.effectLogic(actingUnit, target, { map });
 
