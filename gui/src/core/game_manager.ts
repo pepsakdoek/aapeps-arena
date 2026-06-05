@@ -2,8 +2,8 @@
  * @fileoverview Manages the overall state of a combat encounter.
  */
 
-import type { Unit, MapGrid } from './game_models';
-import { handlePlayerAction } from './combat_engine';
+import type { Unit, MapGrid, CombatState as CombatStateType } from './game_models';
+import { handlePlayerAction, hasLineOfSight, getDistance } from './combat_engine';
 import { getEnemyTurnAction } from './enemy_ai';
 import { processXPGain, allocateLevelUpPoints } from './progression_system';
 import { generateLoot } from './map_generator';
@@ -19,6 +19,31 @@ export interface CombatState {
     round: number;
 }
 
+/**
+ * Updates tile visibility based on player units' positions and vision ranges.
+ */
+export function updateVisibility(state: CombatState) {
+    // 1. Reset current visibility
+    state.map.tiles.forEach(t => t.isVisible = false);
+
+    // 2. Calculate visibility for each player unit
+    state.playerUnits.forEach(unit => {
+        if (unit.currentHp <= 0) return;
+
+        state.map.tiles.forEach(tile => {
+            const dist = getDistance(unit.currentX, unit.currentY, tile.x, tile.y);
+            // Default vision range to 5 if not specified
+            const range = unit.visionRange || 5;
+            if (dist <= range) {
+                if (hasLineOfSight(unit.currentX, unit.currentY, tile.x, tile.y, state.map)) {
+                    tile.isVisible = true;
+                    tile.isExplored = true;
+                }
+            }
+        });
+    });
+}
+
 export function initializeCombat(playerUnits: Unit[], enemyUnits: Unit[], map: MapGrid): CombatState {
     const allParticipants = [...playerUnits, ...enemyUnits];
     allParticipants.sort((a, b) => (b.stats.initiative || 0) - (a.stats.initiative || 0));
@@ -30,7 +55,7 @@ export function initializeCombat(playerUnits: Unit[], enemyUnits: Unit[], map: M
         }
     });
 
-    return {
+    const state: CombatState = {
         map: map,
         playerUnits: playerUnits,
         enemyUnits: enemyUnits,
@@ -40,6 +65,9 @@ export function initializeCombat(playerUnits: Unit[], enemyUnits: Unit[], map: M
         victory: false,
         round: 1
     };
+
+    updateVisibility(state);
+    return state;
 }
 
 export function nextTurn(state: CombatState): { state: CombatState, messages: string[] } {
@@ -54,9 +82,11 @@ export function nextTurn(state: CombatState): { state: CombatState, messages: st
         return nextTurn(state);
     }
 
-    // --- NEW: Status Effect Processing ---
-    // 1. Tick Durations & Execute "onTick" (e.g., Poison, Burn)
-    currentUnit.statusEffects.forEach((s, index) => {
+    // Refresh visibility at start of turn
+    updateVisibility(state);
+
+    // --- Status Effect Processing ---
+    currentUnit.statusEffects.forEach((s) => {
         if (s.onTick) s.onTick(currentUnit);
         s.duration--;
         if (s.duration <= 0) {
@@ -66,7 +96,6 @@ export function nextTurn(state: CombatState): { state: CombatState, messages: st
     });
     currentUnit.statusEffects = currentUnit.statusEffects.filter(s => s.duration > 0);
 
-    // 2. Check for Stun
     const isStunned = currentUnit.statusEffects.some(s => s.id === 'stun');
     if (isStunned) {
         log.push(`[STATUS] ${currentUnit.name} is STUNNED and skips their turn!`);
@@ -77,7 +106,6 @@ export function nextTurn(state: CombatState): { state: CombatState, messages: st
 
     const isPlayer = state.playerUnits.some(p => p.id === currentUnit.id);
     
-    // --- NEW: Reset TU at start of turn ---
     currentUnit.currentTU = currentUnit.totalTU || 2;
 
     currentUnit.learnedSkills.forEach(s => {
@@ -93,12 +121,13 @@ export function nextTurn(state: CombatState): { state: CombatState, messages: st
         log.push(`[TURN] It's ${currentUnit.name}'s turn (Player).`);
     }
 
-    const playersAlive = state.playerUnits.some(u => u.currentHp > 0);
-    const enemiesAlive = state.enemyUnits.some(u => u.currentHp > 0);
+    const playersAlive = state.playerUnits.filter(u => u.currentHp > 0);
+    const enemiesAlive = state.enemyUnits.filter(u => u.currentHp > 0);
 
-    if (!playersAlive || !enemiesAlive) {
+    if (playersAlive.length === 0 || enemiesAlive.length === 0) {
         state.isBattleOver = true;
-        state.victory = enemiesAlive === 0;
+        state.victory = enemiesAlive.length === 0 && playersAlive.length > 0;
+        
         log.push(state.victory ? "--- VICTORY! ---" : "--- DEFEAT ---");
         
         if (state.victory) {

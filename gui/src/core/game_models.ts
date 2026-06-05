@@ -71,6 +71,7 @@ export interface Unit {
         attribute: number;
     };
     moveRange: number;
+    visionRange: number;
     totalTU: number;
     currentTU: number;
     currentX: number;
@@ -92,6 +93,8 @@ export interface Tile {
     y: number;
     type: TileType;
     occupantId: string | null;
+    isVisible: boolean;
+    isExplored: boolean; // For Fog of War memory
 }
 
 export interface MapGrid {
@@ -106,6 +109,7 @@ export const CLASS_TEMPLATES: Record<UnitClass, Partial<Unit>> = {
         maxMp: 0,
         stats: { strength: 14, intelligence: 4, constitution: 14, initiative: 8, armor: 10, magicResist: 5 },
         moveRange: 3,
+        visionRange: 5,
         totalTU: 2,
         currentTU: 2
     },
@@ -114,6 +118,7 @@ export const CLASS_TEMPLATES: Record<UnitClass, Partial<Unit>> = {
         maxMp: 30,
         stats: { strength: 4, intelligence: 16, constitution: 8, initiative: 12, armor: 0, magicResist: 15 },
         moveRange: 3,
+        visionRange: 6,
         totalTU: 2,
         currentTU: 2
     },
@@ -122,6 +127,7 @@ export const CLASS_TEMPLATES: Record<UnitClass, Partial<Unit>> = {
         maxMp: 15,
         stats: { strength: 12, intelligence: 8, constitution: 10, initiative: 18, armor: 5, magicResist: 5 },
         moveRange: 4,
+        visionRange: 7,
         totalTU: 2,
         currentTU: 2
     },
@@ -130,6 +136,7 @@ export const CLASS_TEMPLATES: Record<UnitClass, Partial<Unit>> = {
         maxMp: 25,
         stats: { strength: 8, intelligence: 12, constitution: 12, initiative: 11, armor: 5, magicResist: 10 },
         moveRange: 3,
+        visionRange: 5,
         totalTU: 2,
         currentTU: 2
     }

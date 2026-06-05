@@ -9,10 +9,14 @@ import type { Unit, Skill } from './core/game_models'
 import { CLASS_TEMPLATES, fighterSkills, mageSkills, assassinSkills, enchanterSkills, basicMeleeAttack } from './core/game_models'
 import { handlePlayerAction } from './core/combat_engine'
 
+type ActionMode = 'IDLE' | 'MOVE' | 'SKILL' | 'CONFIRM_MOVE';
+
 function App() {
   const [combatState, setCombatState] = useState<CombatStateType | null>(null)
   const [logs, setLogs] = useState<string[]>([])
+  const [actionMode, setActionMode] = useState<ActionMode>('IDLE')
   const [selectedSkillId, setSelectedSkillId] = useState<string | null>(null)
+  const [pendingMoveCoords, setPendingMoveCoords] = useState<{x: number, y: number} | null>(null)
   const [isProgressionOpen, setIsProgressionOpen] = useState(false)
   const [isProcessing, setIsProcessing] = useState(false)
 
@@ -34,6 +38,8 @@ function App() {
         stats: { ...template.stats! } as any,
         points: { active: 0, passive: 2, attribute: 5 },
         moveRange: template.moveRange!,
+        totalTU: 2,
+        currentTU: 2,
         currentX: x,
         currentY: y,
         learnedSkills: [basicMeleeAttack, ...skills],
@@ -48,7 +54,7 @@ function App() {
 
     const initialState = initializeCombat([hero], [enemy], map);
     setCombatState(initialState);
-    setLogs(["Welcome to XCom Fantasy!", "Defeat the Shadow Mage."]);
+    setLogs(["Welcome to XCom Fantasy!", "Select an action below."]);
   }, [])
 
   const processTurns = useCallback(async (state: CombatStateType) => {
@@ -56,24 +62,16 @@ function App() {
     
     setIsProcessing(true);
     let currentState = { ...state };
-    let totalMessages: string[] = [];
 
-    // Process turns until it's a player unit's turn or battle is over
     while (!currentState.isBattleOver) {
         const currentUnit = currentState.turnOrder[currentState.currentTurnIndex];
         const isPlayer = currentState.playerUnits.some(p => p.id === currentUnit.id);
 
-        if (isPlayer && currentUnit.currentHp > 0) {
-            // It's the player's turn to act
-            break;
-        }
+        if (isPlayer && currentUnit.currentHp > 0) break;
 
-        // AI Turn or dead unit skip
         const result = nextTurn(currentState);
         currentState = { ...result.state };
-        totalMessages = [...totalMessages, ...result.messages];
         
-        // Brief delay to allow animations to "breathe"
         await new Promise(r => setTimeout(r, 800));
         setCombatState({ ...currentState });
         setLogs(prev => [...prev, ...result.messages]);
@@ -82,7 +80,6 @@ function App() {
     setIsProcessing(false);
   }, [isProcessing]);
 
-  // Initial check to see if we start on an AI turn
   useEffect(() => {
     if (combatState && !combatState.isBattleOver && !isProcessing) {
         const currentUnit = combatState.turnOrder[combatState.currentTurnIndex];
@@ -93,37 +90,61 @@ function App() {
     }
   }, [combatState, isProcessing, processTurns]);
 
-  const handleTileClick = async (x: number, y: number) => {
+  const handleTileClick = useCallback(async (x: number, y: number) => {
     if (!combatState || combatState.isBattleOver || isProgressionOpen || isProcessing) return;
 
-    const currentUnit = combatState.turnOrder[combatState.currentTurnIndex];
-    const isPlayer = combatState.playerUnits.some(p => p.id === currentUnit.id);
-
-    if (!isPlayer) return;
-
-    let action: any;
-    if (selectedSkillId) {
-      const targetUnit = [...combatState.playerUnits, ...combatState.enemyUnits].find(u => u.currentX === x && u.currentY === y);
-      action = { type: 'skill', skillId: selectedSkillId, target: targetUnit || { x, y } };
-    } else {
-      action = { type: 'move', target: { x, y } };
+    if (actionMode === 'MOVE' || actionMode === 'CONFIRM_MOVE') {
+        setPendingMoveCoords({x, y});
+        setActionMode('CONFIRM_MOVE');
+        return;
     }
 
+    if (actionMode === 'SKILL' && selectedSkillId) {
+      const currentUnit = combatState.turnOrder[combatState.currentTurnIndex];
+      const targetUnit = [...combatState.playerUnits, ...combatState.enemyUnits].find(u => u.currentX === x && u.currentY === y);
+      const action = { type: 'skill', skillId: selectedSkillId, target: targetUnit || { x, y } };
+      
+      const result = handlePlayerAction(currentUnit, combatState.map, action);
+      executeActionSuccess(result, currentUnit);
+    }
+  }, [combatState, actionMode, selectedSkillId, isProgressionOpen, isProcessing]);
+
+  const confirmMove = () => {
+    if (!combatState || !pendingMoveCoords) return;
+    const currentUnit = combatState.turnOrder[combatState.currentTurnIndex];
+    const action = { type: 'move', target: pendingMoveCoords };
     const result = handlePlayerAction(currentUnit, combatState.map, action);
+    executeActionSuccess(result, currentUnit);
+  };
+
+  const executeActionSuccess = (result: any, currentUnit: Unit) => {
+    if (!combatState) return;
     setLogs(prev => [...prev, `[PLAYER] ${result.message}`]);
 
     if (result.success) {
+      setActionMode('IDLE');
       setSelectedSkillId(null);
+      setPendingMoveCoords(null);
       
-      // Check if unit is out of TUs
+      const updatedPlayerUnits = combatState.playerUnits.map(u => ({ ...u }));
+      const updatedEnemyUnits = combatState.enemyUnits.map(u => ({ ...u }));
+      const newState = { 
+        ...combatState, 
+        playerUnits: updatedPlayerUnits, 
+        enemyUnits: updatedEnemyUnits,
+        turnOrder: combatState.turnOrder.map(u => {
+            const found = [...updatedPlayerUnits, ...updatedEnemyUnits].find(nu => nu.id === u.id);
+            return found || { ...u };
+        })
+      };
+
       if (currentUnit.currentTU <= 0) {
           setLogs(prev => [...prev, `${currentUnit.name} is out of TUs. Ending turn.`]);
-          const turnResult = nextTurn({ ...combatState });
+          const turnResult = nextTurn(newState);
           setCombatState({ ...turnResult.state });
           setLogs(prev => [...prev, ...turnResult.messages]);
       } else {
-          // Just refresh state to show new position/TU count
-          setCombatState({ ...combatState });
+          setCombatState(newState);
       }
     } else {
         setCombatState({ ...combatState });
@@ -132,7 +153,18 @@ function App() {
 
   const endTurn = () => {
     if (!combatState || isProcessing) return;
-    const result = nextTurn(combatState);
+    setActionMode('IDLE');
+    setSelectedSkillId(null);
+    setPendingMoveCoords(null);
+    
+    const clonedState = {
+        ...combatState,
+        playerUnits: combatState.playerUnits.map(u => ({ ...u })),
+        enemyUnits: combatState.enemyUnits.map(u => ({ ...u })),
+        turnOrder: combatState.turnOrder.map(u => ({ ...u }))
+    };
+
+    const result = nextTurn(clonedState);
     setCombatState({ ...result.state });
     setLogs(prev => [...prev, ...result.messages]);
   };
@@ -186,7 +218,13 @@ function App() {
                     ))}
                 </div>
               )}
-              {selectedSkillId && <p className="targeting-mode">Targeting: {currentUnit.learnedSkills.find(s => s.id === selectedSkillId)?.name}</p>}
+              {actionMode !== 'IDLE' && (
+                <p className="targeting-mode">
+                    {actionMode === 'MOVE' ? 'Select Destination' : 
+                     actionMode === 'CONFIRM_MOVE' ? 'Confirm Destination?' :
+                     `Targeting: ${currentUnit.learnedSkills.find(s => s.id === selectedSkillId)?.name}`}
+                </p>
+              )}
             </>
           )}
         </div>
@@ -198,6 +236,10 @@ function App() {
             map={combatState.map} 
             playerUnits={combatState.playerUnits}
             enemyUnits={combatState.enemyUnits}
+            currentUnit={combatState.turnOrder[combatState.currentTurnIndex]}
+            actionMode={actionMode === 'CONFIRM_MOVE' ? 'MOVE' : actionMode}
+            selectedSkillId={selectedSkillId}
+            pendingMoveCoords={pendingMoveCoords}
             onTileClick={handleTileClick} 
           />
         )}
@@ -220,20 +262,43 @@ function App() {
         
         {!combatState?.isBattleOver && (
           <div className="action-panel">
-            {isPlayerTurn && !isProcessing && currentUnit.learnedSkills.map(skill => {
-              const isLocked = currentUnit.level < skill.unlockLevel;
-              return (
-                <button 
-                  key={skill.id}
-                  className={`${selectedSkillId === skill.id ? 'active' : ''} ${isLocked ? 'locked' : ''}`}
-                  disabled={isLocked || skill.currentCooldown > 0 || (skill.costType === 'mp' && currentUnit.currentMp < skill.baseCost)}
-                  onClick={() => setSelectedSkillId(selectedSkillId === skill.id ? null : skill.id)}
-                  title={isLocked ? `Unlocks at Lvl ${skill.unlockLevel}` : skill.description}
-                >
-                  {isLocked ? '???' : `${skill.name} ${skill.currentCooldown > 0 ? `(${skill.currentCooldown})` : ''}`}
-                </button>
-              );
-            })}
+            {isPlayerTurn && !isProcessing && (
+                <>
+                    {actionMode === 'CONFIRM_MOVE' ? (
+                        <button className="confirm-btn active" onClick={confirmMove}>Confirm Move</button>
+                    ) : (
+                        <button 
+                            className={actionMode === 'MOVE' ? 'active' : ''}
+                            onClick={() => setActionMode(actionMode === 'MOVE' ? 'IDLE' : 'MOVE')}
+                        >
+                            Move
+                        </button>
+                    )}
+                    {currentUnit.learnedSkills.map(skill => {
+                        const isLocked = currentUnit.level < skill.unlockLevel;
+                        return (
+                            <button 
+                            key={skill.id}
+                            className={`${(actionMode === 'SKILL' && selectedSkillId === skill.id) ? 'active' : ''} ${isLocked ? 'locked' : ''}`}
+                            disabled={isLocked || skill.currentCooldown > 0 || (skill.costType === 'mp' && currentUnit.currentMp < skill.baseCost)}
+                            onClick={() => {
+                                if (actionMode === 'SKILL' && selectedSkillId === skill.id) {
+                                    setActionMode('IDLE');
+                                    setSelectedSkillId(null);
+                                } else {
+                                    setActionMode('SKILL');
+                                    setSelectedSkillId(skill.id);
+                                    setPendingMoveCoords(null);
+                                }
+                            }}
+                            title={isLocked ? `Unlocks at Lvl ${skill.unlockLevel}` : skill.description}
+                            >
+                            {isLocked ? '???' : `${skill.name} ${skill.currentCooldown > 0 ? `(${skill.currentCooldown})` : ''}`}
+                            </button>
+                        );
+                    })}
+                </>
+            )}
             <button 
                 disabled={isProcessing}
                 onClick={endTurn}

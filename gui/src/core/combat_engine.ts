@@ -14,12 +14,14 @@ export function attemptMove(unit: Unit, map: MapGrid, targetCoords: { x: number,
     }
 
     const distance = getDistance(unit.currentX, unit.currentY, targetCoords.x, targetCoords.y);
+    const tuCost = Math.ceil(distance / unit.moveRange);
 
-    if (distance > unit.moveRange) {
-        return { success: false, message: `Target is too far! (${distance} tiles away, range: ${unit.moveRange})` };
+    if (tuCost > unit.currentTU) {
+        return { success: false, message: `Target is too far! (${distance} tiles away, cost: ${tuCost} TU, have: ${unit.currentTU})` };
     }
 
     const targetTile = map.tiles.find(t => t.x === targetCoords.x && t.y === targetCoords.y);
+    // ... rest of validation logic ...
 
     if (!targetTile) {
         return { success: false, message: `Cannot move to (${targetCoords.x}, ${targetCoords.y}): Tile does not exist.` };
@@ -46,9 +48,44 @@ export function attemptMove(unit: Unit, map: MapGrid, targetCoords: { x: number,
     }
 
     // Deduct TU
-    unit.currentTU -= 1;
+    unit.currentTU -= tuCost;
 
     return { success: true, message: `${unit.name} moves to (${targetCoords.x}, ${targetCoords.y}).` };
+}
+
+/**
+ * Uses Bresenham's algorithm to check if there is a clear line of sight between two points.
+ */
+export function hasLineOfSight(x0: number, y0: number, x1: number, y1: number, map: MapGrid): boolean {
+    let dx = Math.abs(x1 - x0);
+    let dy = Math.abs(y1 - y0);
+    let x = x0;
+    let y = y0;
+    let n = 1 + dx + dy;
+    let x_inc = (x1 > x0) ? 1 : -1;
+    let y_inc = (y1 > y0) ? 1 : -1;
+    let error = dx - dy;
+    dx *= 2;
+    dy *= 2;
+
+    for (; n > 0; --n) {
+        if (x === x1 && y === y1) return true;
+
+        // Don't check the start tile
+        if (x !== x0 || y !== y0) {
+            const tile = map.tiles.find(t => t.x === x && t.y === y);
+            if (tile && tile.type === 'obstacle') return false;
+        }
+
+        if (error > 0) {
+            x += x_inc;
+            error -= dy;
+        } else {
+            y += y_inc;
+            error += dx;
+        }
+    }
+    return true;
 }
 
 export function executeSkill(actingUnit: Unit, skill: Skill, target: any, map: MapGrid): { success: boolean, message: string } {
@@ -66,9 +103,17 @@ export function executeSkill(actingUnit: Unit, skill: Skill, target: any, map: M
         }
     }
 
+    const targetX = target.currentX !== undefined ? target.currentX : target.x;
+    const targetY = target.currentY !== undefined ? target.currentY : target.y;
+
+    // --- NEW: Line of Sight Check for Ranged/Area Skills ---
+    if (skill.targetType === 'ranged' || skill.targetType === 'area') {
+        if (!hasLineOfSight(actingUnit.currentX, actingUnit.currentY, targetX, targetY, map)) {
+            return { success: false, message: `Target is blocked by an obstacle!` };
+        }
+    }
+
     if (skill.range !== -1 && skill.range !== 0) {
-        const targetX = target.currentX !== undefined ? target.currentX : target.x;
-        const targetY = target.currentY !== undefined ? target.currentY : target.y;
         const distance = getDistance(actingUnit.currentX, actingUnit.currentY, targetX, targetY);
         
         if (distance > skill.range) {
@@ -79,6 +124,9 @@ export function executeSkill(actingUnit: Unit, skill: Skill, target: any, map: M
     if (skill.costType === 'mp') {
         actingUnit.currentMp -= skill.baseCost;
     }
+
+    // Deduct TU
+    actingUnit.currentTU -= 1;
 
     skill.currentCooldown = skill.cooldown;
     const result = skill.effectLogic(actingUnit, target, { map });
