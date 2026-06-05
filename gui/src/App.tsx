@@ -3,11 +3,11 @@ import './App.css'
 import TacticalScene from './TacticalScene'
 import ProgressionPanel from './ProgressionPanel'
 import { generateBasicMap } from './core/map_generator'
-import { initializeCombat, nextTurn } from './core/game_manager'
+import { initializeCombat, nextTurn, updateVisibility } from './core/game_manager'
 import type { CombatState as CombatStateType } from './core/game_manager'
 import type { Unit, Skill } from './core/game_models'
 import { CLASS_TEMPLATES, fighterSkills, mageSkills, assassinSkills, enchanterSkills, basicMeleeAttack } from './core/game_models'
-import { handlePlayerAction } from './core/combat_engine'
+import { handlePlayerAction, validateMove } from './core/combat_engine'
 
 type ActionMode = 'IDLE' | 'MOVE' | 'SKILL' | 'CONFIRM_MOVE';
 
@@ -21,9 +21,8 @@ function App() {
   const [isProcessing, setIsProcessing] = useState(false)
 
   useEffect(() => {
-    // Define spawn points
-    const spawnPoints = [{x: 1, y: 1}, {x: 6, y: 6}];
-    const map = generateBasicMap(8, 8, spawnPoints);
+    const spawnPoints = [{x: 1, y: 1}, {x: 10, y: 10}];
+    const map = generateBasicMap(12, 12, spawnPoints);
     
     const createUnit = (id: string, name: string, charClass: any, skills: any, x: number, y: number): Unit => {
       const template = CLASS_TEMPLATES[charClass];
@@ -40,6 +39,7 @@ function App() {
         stats: { ...template.stats! } as any,
         points: { active: 0, passive: 2, attribute: 5 },
         moveRange: template.moveRange!,
+        visionRange: template.visionRange!,
         totalTU: 2,
         currentTU: 2,
         currentX: x,
@@ -52,12 +52,83 @@ function App() {
     };
 
     const hero = createUnit('player_01', 'Grom', 'Fighter', fighterSkills, 1, 1);
-    const enemy = createUnit('enemy_01', 'Shadow Mage', 'Mage', mageSkills, 6, 6);
+    const enemy = createUnit('enemy_01', 'Shadow Mage', 'Mage', mageSkills, 10, 10);
 
     const initialState = initializeCombat([hero], [enemy], map);
     setCombatState(initialState);
     setLogs(["Welcome to XCom Fantasy!", "Select an action below."]);
   }, [])
+
+  const executeIncrementalMove = async (unit: Unit, path: {x: number, y: number, cost: number}[], tuCost: number) => {
+    if (!combatState) return;
+    setIsProcessing(true);
+    
+    let workingState = { ...combatState };
+    
+    // 1. Clear start occupancy
+    const startTile = workingState.map.tiles.find(t => t.x === unit.currentX && t.y === unit.currentY);
+    if (startTile) startTile.occupantId = null;
+
+    // 2. Step through path
+    for (let i = 0; i < path.length; i++) {
+        const step = path[i];
+        
+        // Update position logically
+        unit.currentX = step.x;
+        unit.currentY = step.y;
+        
+        // Update visibility after each step
+        updateVisibility(workingState);
+
+        // Check for scouting revelation: Did we just reveal an obstacle on the NEXT step?
+        if (i < path.length - 1) {
+            const nextStep = path[i+1];
+            const nextTile = workingState.map.tiles.find(t => t.x === nextStep.x && t.y === nextStep.y);
+            if (nextTile && nextTile.isVisible && nextTile.type === 'obstacle') {
+                setLogs(prev => [...prev, `[SYSTEM] ${unit.name} stopped! Hidden obstacle revealed.`]);
+                break; // Stop at current step
+            }
+            if (nextTile && nextTile.isVisible && nextTile.occupantId) {
+                setLogs(prev => [...prev, `[SYSTEM] ${unit.name} stopped! Hidden enemy revealed.`]);
+                break;
+            }
+        }
+
+        // Trigger React Update for 3D animation and Fog reveal
+        setCombatState({ 
+            ...workingState, 
+            playerUnits: workingState.playerUnits.map(u => u.id === unit.id ? { ...unit } : { ...u }),
+            enemyUnits: workingState.enemyUnits.map(u => ({ ...u })),
+            map: { ...workingState.map, tiles: workingState.map.tiles.map(t => ({ ...t })) }
+        });
+
+        await new Promise(r => setTimeout(r, 150));
+    }
+
+    // 3. Finalize occupancy and TU
+    const finalTile = workingState.map.tiles.find(t => t.x === unit.currentX && t.y === unit.currentY);
+    if (finalTile) finalTile.occupantId = unit.id;
+    unit.currentTU -= tuCost;
+
+    // 4. Final state sync
+    const finalState = {
+        ...workingState,
+        playerUnits: workingState.playerUnits.map(u => u.id === unit.id ? { ...unit } : { ...u }),
+        enemyUnits: workingState.enemyUnits.map(u => ({ ...u }))
+    };
+    
+    // If unit is out of TUs, end turn
+    if (unit.currentTU <= 0) {
+        setLogs(prev => [...prev, `${unit.name} is out of TUs.`]);
+        const turnResult = nextTurn(finalState);
+        setCombatState({ ...turnResult.state });
+        setLogs(prev => [...prev, ...turnResult.messages]);
+    } else {
+        setCombatState(finalState);
+    }
+
+    setIsProcessing(false);
+  };
 
   const processTurns = useCallback(async (state: CombatStateType) => {
     if (state.isBattleOver || isProcessing) return;
@@ -96,12 +167,8 @@ function App() {
     if (!combatState || combatState.isBattleOver || isProgressionOpen || isProcessing) return;
 
     if (actionMode === 'MOVE' || actionMode === 'CONFIRM_MOVE') {
-        const tile = combatState.map.tiles.find(t => t.x === x && t.y === y);
-        // Allow move selection to ANY tile on the grid
-        if (tile) {
-            setPendingMoveCoords({x, y});
-            setActionMode('CONFIRM_MOVE');
-        }
+        setPendingMoveCoords({x, y});
+        setActionMode('CONFIRM_MOVE');
         return;
     }
 
@@ -118,9 +185,15 @@ function App() {
   const confirmMove = () => {
     if (!combatState || !pendingMoveCoords) return;
     const currentUnit = combatState.turnOrder[combatState.currentTurnIndex];
-    const action = { type: 'move', target: pendingMoveCoords };
-    const result = handlePlayerAction(currentUnit, combatState.map, action);
-    executeActionSuccess(result, currentUnit);
+    
+    const validation = validateMove(currentUnit, combatState.map, pendingMoveCoords);
+    if (validation.success && validation.path) {
+        setActionMode('IDLE');
+        setPendingMoveCoords(null);
+        executeIncrementalMove(currentUnit, validation.path, validation.tuCost!);
+    } else {
+        setLogs(prev => [...prev, `[SYSTEM] ${validation.message}`]);
+    }
   };
 
   const executeActionSuccess = (result: any, currentUnit: Unit) => {
@@ -143,6 +216,8 @@ function App() {
             return found || { ...u };
         })
       };
+
+      updateVisibility(newState);
 
       if (currentUnit.currentTU <= 0) {
           setLogs(prev => [...prev, `${currentUnit.name} is out of TUs. Ending turn.`]);

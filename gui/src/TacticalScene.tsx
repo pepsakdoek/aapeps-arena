@@ -1,14 +1,14 @@
 import React, { useEffect, useRef } from 'react';
-import { Engine, Scene, ArcRotateCamera, Vector3, HemisphericLight, MeshBuilder, StandardMaterial, Color3, ActionManager, ExecuteCodeAction, Mesh, Animation, PointerEventTypes } from '@babylonjs/core';
-import type { MapGrid, Unit, TileType } from './core/game_models';
-import { getDistance } from './core/combat_engine';
+import { Engine, Scene, ArcRotateCamera, Vector3, HemisphericLight, MeshBuilder, StandardMaterial, Color3, Mesh, Animation, PointerEventTypes } from '@babylonjs/core';
+import type { MapGrid, Unit } from './core/game_models';
+import { getDistance, findPath } from './core/combat_engine';
 
 interface TacticalSceneProps {
     map: MapGrid;
     playerUnits: Unit[];
     enemyUnits: Unit[];
     currentUnit: Unit | undefined;
-    actionMode: 'IDLE' | 'MOVE' | 'SKILL';
+    actionMode: 'IDLE' | 'MOVE' | 'SKILL' | 'CONFIRM_MOVE';
     selectedSkillId: string | null;
     pendingMoveCoords: { x: number, y: number } | null;
     onTileClick: (x: number, y: number) => void;
@@ -19,7 +19,8 @@ const TacticalScene: React.FC<TacticalSceneProps> = ({ map, playerUnits, enemyUn
     const sceneRef = useRef<Scene | null>(null);
     const unitMeshesRef = useRef<Map<string, Mesh>>(new Map());
     const tileMeshesRef = useRef<Map<string, Mesh>>(new Map());
-    const hoverMeshRef = useRef<Mesh | null>(null);
+    const selectionMeshRef = useRef<Mesh | null>(null);
+    const pathMeshesRef = useRef<Mesh[]>([]);
 
     const propsRef = useRef({ onTileClick, actionMode, selectedSkillId, pendingMoveCoords });
     useEffect(() => {
@@ -34,20 +35,22 @@ const TacticalScene: React.FC<TacticalSceneProps> = ({ map, playerUnits, enemyUn
         sceneRef.current = scene;
         scene.clearColor = new Color3(0.02, 0.02, 0.05).toColor4(1);
 
-        const camera = new ArcRotateCamera("camera", -Math.PI / 2, Math.PI / 3, 15, Vector3.Zero(), scene);
+        const camera = new ArcRotateCamera("camera", -Math.PI / 2, Math.PI / 3, 18, Vector3.Zero(), scene);
         camera.attachControl(canvasRef.current, true);
 
         const light = new HemisphericLight("light", new Vector3(0, 1, 0), scene);
         light.intensity = 0.7;
 
-        const hoverBox = MeshBuilder.CreateBox("hoverBox", { size: 0.9, height: 0.2 }, scene);
-        const hoverMat = new StandardMaterial("hoverMat", scene);
-        hoverMat.diffuseColor = new Color3(1, 1, 1);
-        hoverMat.alpha = 0.4;
-        hoverBox.material = hoverMat;
-        hoverBox.isVisible = false;
-        hoverBox.isPickable = false;
-        hoverMeshRef.current = hoverBox;
+        // Selection Indicator (Thick Wireframe Box)
+        const selectBox = MeshBuilder.CreateBox("selectionBox", { size: 0.95, height: 1.0 }, scene);
+        selectBox.isVisible = false;
+        selectBox.isPickable = false;
+        const selectMat = new StandardMaterial("selectMat", scene);
+        selectMat.alpha = 0;
+        selectBox.material = selectMat;
+        selectBox.enableEdgesRendering();
+        selectBox.edgesWidth = 15.0;
+        selectionMeshRef.current = selectBox;
 
         const offsetX = -(map.width - 1) / 2;
         const offsetY = -(map.height - 1) / 2;
@@ -68,50 +71,31 @@ const TacticalScene: React.FC<TacticalSceneProps> = ({ map, playerUnits, enemyUn
         });
 
         scene.onPointerObservable.add((pointerInfo) => {
-            switch (pointerInfo.type) {
-                case PointerEventTypes.POINTERMOVE:
-                    const pickInfo = pointerInfo.pickInfo;
-                    if (pickInfo?.hit && pickInfo.pickedMesh && pickInfo.pickedMesh.name.startsWith('tile_')) {
-                        const meta = pickInfo.pickedMesh.metadata;
-                        // Always allow hover box on any non-obstacle tile
-                        if (meta && !meta.isObstacle) {
-                            hoverBox.position.x = pickInfo.pickedMesh.position.x;
-                            hoverBox.position.z = pickInfo.pickedMesh.position.z;
-                            hoverBox.position.y = 0.1;
-                            hoverBox.isVisible = true;
-                            return;
+            if (pointerInfo.type === PointerEventTypes.POINTERPICK) {
+                const pick = pointerInfo.pickInfo;
+                if (pick?.hit && pick.pickedMesh) {
+                    let targetX: number | undefined;
+                    let targetY: number | undefined;
+
+                    if (pick.pickedMesh.name.startsWith('tile_')) {
+                        targetX = pick.pickedMesh.metadata.x;
+                        targetY = pick.pickedMesh.metadata.y;
+                    } else if (pick.pickedMesh.name.startsWith('unit_')) {
+                        const absPos = pick.pickedMesh.absolutePosition;
+                        const tileMesh = Array.from(tileMeshesRef.current.values()).find(t => 
+                            Math.abs(t.position.x - absPos.x) < 0.1 && 
+                            Math.abs(t.position.z - absPos.z) < 0.1
+                        );
+                        if (tileMesh) {
+                            targetX = tileMesh.metadata.x;
+                            targetY = tileMesh.metadata.y;
                         }
                     }
-                    hoverBox.isVisible = false;
-                    break;
-                
-                case PointerEventTypes.POINTERPICK:
-                    const pick = pointerInfo.pickInfo;
-                    if (pick?.hit && pick.pickedMesh) {
-                        let targetX: number | undefined;
-                        let targetY: number | undefined;
 
-                        if (pick.pickedMesh.name.startsWith('tile_')) {
-                            targetX = pick.pickedMesh.metadata.x;
-                            targetY = pick.pickedMesh.metadata.y;
-                        } else if (pick.pickedMesh.name.startsWith('unit_')) {
-                            // Fix: Use absolutePosition to find the tile beneath the unit
-                            const absPos = pick.pickedMesh.absolutePosition;
-                            const tileMesh = Array.from(tileMeshesRef.current.values()).find(t => 
-                                Math.abs(t.position.x - absPos.x) < 0.1 && 
-                                Math.abs(t.position.z - absPos.z) < 0.1
-                            );
-                            if (tileMesh) {
-                                targetX = tileMesh.metadata.x;
-                                targetY = tileMesh.metadata.y;
-                            }
-                        }
-
-                        if (targetX !== undefined && targetY !== undefined) {
-                            propsRef.current.onTileClick(targetX, targetY);
-                        }
+                    if (targetX !== undefined && targetY !== undefined) {
+                        propsRef.current.onTileClick(targetX, targetY);
                     }
-                    break;
+                }
             }
         });
 
@@ -128,9 +112,13 @@ const TacticalScene: React.FC<TacticalSceneProps> = ({ map, playerUnits, enemyUn
         };
     }, [map.width, map.height]);
 
+    // Update Highlights, Path Planning & Fog
     useEffect(() => {
         const scene = sceneRef.current;
         if (!scene || !currentUnit) return;
+
+        const offsetX = -(map.width - 1) / 2;
+        const offsetY = -(map.height - 1) / 2;
 
         const mats = {
             walkable: new StandardMaterial("walkable", scene),
@@ -139,69 +127,134 @@ const TacticalScene: React.FC<TacticalSceneProps> = ({ map, playerUnits, enemyUn
             blue: new StandardMaterial("blue", scene),
             yellow: new StandardMaterial("yellow", scene),
             red: new StandardMaterial("red", scene),
-            confirm: new StandardMaterial("confirm", scene)
+            hidden: new StandardMaterial("hidden", scene),
+            path: new StandardMaterial("pathMat", scene),
+            cloud: new StandardMaterial("cloudMat", scene)
         };
 
         mats.walkable.diffuseColor = new Color3(0.2, 0.4, 0.8);
         mats.walkable.emissiveColor = new Color3(0.05, 0.1, 0.2);
         mats.obstacle.diffuseColor = new Color3(0.4, 0.4, 0.4);
-        
         mats.fog.diffuseColor = new Color3(0.3, 0.3, 0.5);
         mats.fog.alpha = 0.5;
-
         mats.blue.diffuseColor = new Color3(0.2, 0.4, 1.0);
         mats.blue.emissiveColor = new Color3(0, 0.2, 0.5);
         mats.yellow.diffuseColor = new Color3(1.0, 0.8, 0.2);
         mats.yellow.emissiveColor = new Color3(0.5, 0.4, 0);
         mats.red.diffuseColor = new Color3(1.0, 0.2, 0.2);
         mats.red.emissiveColor = new Color3(0.5, 0, 0);
-        mats.confirm.diffuseColor = new Color3(0.2, 1.0, 0.2);
-        mats.confirm.emissiveColor = new Color3(0, 0.5, 0);
+        mats.hidden.diffuseColor = new Color3(0, 0, 0);
+        mats.hidden.alpha = 0.1;
+        mats.path.diffuseColor = new Color3(0.6, 0.6, 0.6);
+        mats.path.alpha = 0.5;
+        mats.cloud.diffuseColor = new Color3(0.3, 0.3, 0.3);
+        mats.cloud.alpha = 0.3;
+
+        // Clear existing path visualization
+        pathMeshesRef.current.forEach(m => m.dispose());
+        pathMeshesRef.current = [];
 
         tileMeshesRef.current.forEach((mesh, key) => {
             const [x, y] = key.split(',').map(Number);
             const tile = map.tiles.find(t => t.x === x && t.y === y);
             if (!tile) return;
 
-            if (!tile.isVisible && !tile.isExplored) {
-                mesh.isVisible = false;
-                return;
-            }
-
             mesh.isVisible = true;
 
-            if (pendingMoveCoords && x === pendingMoveCoords.x && y === pendingMoveCoords.y) {
-                mesh.material = mats.confirm;
-                return;
-            }
-
-            const dist = getDistance(currentUnit.currentX, currentUnit.currentY, x, y);
-            const sprintRange = currentUnit.moveRange * 2 + 1;
-
-            if (!tile.isVisible) {
-                mesh.material = mats.fog;
-            } else if (actionMode === 'MOVE') {
-                if (dist <= currentUnit.moveRange && currentUnit.currentTU >= 1) {
-                    mesh.material = mats.blue;
-                } else if (dist <= sprintRange && currentUnit.currentTU >= 2) {
-                    mesh.material = mats.yellow;
-                } else {
-                    mesh.material = tile.type === 'obstacle' ? mats.obstacle : mats.walkable;
-                }
-            } else if (actionMode === 'SKILL' && selectedSkillId) {
-                const skill = currentUnit.learnedSkills.find(s => s.id === selectedSkillId);
-                if (skill && dist <= skill.range && skill.range !== -1) {
-                    mesh.material = mats.red;
-                } else {
-                    mesh.material = tile.type === 'obstacle' ? mats.obstacle : mats.walkable;
-                }
+            if (!tile.isExplored && !tile.isVisible) {
+                mesh.material = mats.hidden;
             } else {
-                mesh.material = tile.type === 'obstacle' ? mats.obstacle : mats.walkable;
+                const dist = getDistance(currentUnit.currentX, currentUnit.currentY, x, y);
+                if (!tile.isVisible) {
+                    mesh.material = mats.fog;
+                } else if (actionMode === 'MOVE' || actionMode === 'CONFIRM_MOVE') {
+                    if (dist <= currentUnit.moveRange) {
+                        mesh.material = mats.blue;
+                    } else if (dist <= currentUnit.moveRange * 2 + 1 && currentUnit.currentTU >= 2) {
+                        mesh.material = mats.yellow;
+                    } else {
+                        mesh.material = tile.type === 'obstacle' ? mats.obstacle : mats.walkable;
+                    }
+                } else if (actionMode === 'SKILL' && selectedSkillId) {
+                    const skill = currentUnit.learnedSkills.find(s => s.id === selectedSkillId);
+                    if (skill && dist <= skill.range) {
+                        mesh.material = mats.red;
+                    } else {
+                        mesh.material = tile.type === 'obstacle' ? mats.obstacle : mats.walkable;
+                    }
+                } else {
+                    mesh.material = tile.type === 'obstacle' ? mats.obstacle : mats.walkable;
+                }
             }
         });
 
+        // Selection & Path Visualization Logic
+        if (selectionMeshRef.current && pendingMoveCoords) {
+            selectionMeshRef.current.position.x = pendingMoveCoords.x + offsetX;
+            selectionMeshRef.current.position.z = pendingMoveCoords.y + offsetY;
+            selectionMeshRef.current.position.y = 0.5;
+            selectionMeshRef.current.isVisible = true;
+
+            const targetTile = map.tiles.find(t => t.x === pendingMoveCoords.x && t.y === pendingMoveCoords.y);
+            const path = findPath(currentUnit.currentX, currentUnit.currentY, pendingMoveCoords.x, pendingMoveCoords.y, map);
+            
+            let selectionColor = new Color3(1, 0, 0); // Default Red
+
+            if (path && !(targetTile?.isVisible && targetTile.type === 'obstacle')) {
+                const totalCost = path.length > 0 ? path[path.length - 1].cost : 0;
+                const maxBudget = currentUnit.currentTU === 1 ? currentUnit.moveRange : (currentUnit.moveRange * 2 + 1);
+
+                if (totalCost <= maxBudget) {
+                    if (targetTile?.isVisible) {
+                        selectionColor = totalCost <= currentUnit.moveRange ? new Color3(0, 1, 0) : new Color3(1, 1, 0);
+                    } else {
+                        selectionColor = totalCost <= currentUnit.moveRange ? new Color3(0.7, 0.7, 0.7) : new Color3(0.4, 0.4, 0.4);
+                    }
+
+                    // Draw confirmed route (Visible Tiles Only)
+                    path.forEach(step => {
+                        const stepTile = map.tiles.find(t => t.x === step.x && t.y === step.y);
+                        if (stepTile?.isVisible) {
+                            const pBox = MeshBuilder.CreateBox("pathStep", { size: 0.7, height: 0.1 }, scene);
+                            pBox.position.x = step.x + offsetX;
+                            pBox.position.z = step.y + offsetY;
+                            pBox.position.y = 0.05;
+                            pBox.material = mats.path;
+                            pBox.isPickable = false;
+                            pathMeshesRef.current.push(pBox);
+                        }
+                    });
+
+                    // Draw Scouting Cloud (Hidden Tiles Only)
+                    // Logic: dist(Start, Tile) + dist(Tile, End) <= Budget
+                    if (!targetTile?.isVisible) {
+                        const budgetLeft = maxBudget;
+                        map.tiles.forEach(tile => {
+                            if (!tile.isVisible && !tile.isExplored) {
+                                const d1 = getDistance(currentUnit.currentX, currentUnit.currentY, tile.x, tile.y);
+                                const d2 = getDistance(tile.x, tile.y, pendingMoveCoords.x, pendingMoveCoords.y);
+                                if (d1 + d2 <= budgetLeft + 0.5) {
+                                    const cBox = MeshBuilder.CreateBox("cloudStep", { size: 0.6, height: 0.02 }, scene);
+                                    cBox.position.x = tile.x + offsetX;
+                                    cBox.position.z = tile.y + offsetY;
+                                    cBox.position.y = 0.1;
+                                    cBox.material = mats.cloud;
+                                    cBox.isPickable = false;
+                                    pathMeshesRef.current.push(cBox);
+                                }
+                            }
+                        });
+                    }
+                }
+            }
+            selectionMeshRef.current.edgesColor = selectionColor.toColor4();
+        } else if (selectionMeshRef.current) {
+            selectionMeshRef.current.isVisible = false;
+        }
+
     }, [actionMode, selectedSkillId, currentUnit, pendingMoveCoords, map.tiles]);
 
+    // Handle Unit Updates
     useEffect(() => {
         const scene = sceneRef.current;
         if (!scene) return;

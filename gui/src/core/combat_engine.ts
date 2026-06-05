@@ -4,49 +4,82 @@
 
 import type { Unit, Skill, MapGrid, Tile } from './game_models';
 
+/**
+ * Calculates Octile distance for 8-way movement with root(2) diagonal costs.
+ */
 export function getDistance(x1: number, y1: number, x2: number, y2: number): number {
-    return Math.max(Math.abs(x1 - x2), Math.abs(y1 - y2));
+    const dx = Math.abs(x1 - x2);
+    const dy = Math.abs(y1 - y2);
+    return Math.min(dx, dy) * 1.414 + (Math.max(dx, dy) - Math.min(dx, dy));
 }
 
 /**
- * Finds a path between two points using BFS (suitable for small grids).
+ * Finds a path between two points using Dijkstra's algorithm.
+ * Strictly blocks known obstacles, assumes hidden tiles are walkable.
  */
-export function findPath(x0: number, y0: number, x1: number, y1: number, map: MapGrid): {x: number, y: number}[] | null {
-    const queue: {x: number, y: number, path: {x: number, y: number}[]}[] = [{x: x0, y: y0, path: []}];
-    const visited = new Set<string>();
-    visited.add(`${x0},${y0}`);
+export function findPath(x0: number, y0: number, x1: number, y1: number, map: MapGrid, maxCost?: number): {x: number, y: number, cost: number}[] | null {
+    interface Node {
+        x: number;
+        y: number;
+        cost: number;
+        path: {x: number, y: number, cost: number}[];
+    }
+    
+    const pq: Node[] = [{x: x0, y: y0, cost: 0, path: []}];
+    const visited = new Map<string, number>();
 
-    while (queue.length > 0) {
-        const {x, y, path} = queue.shift()!;
+    while (pq.length > 0) {
+        pq.sort((a, b) => a.cost - b.cost);
+        const current = pq.shift()!;
+        const key = `${current.x},${current.y}`;
 
-        if (x === x1 && y === y1) return path;
+        if (visited.has(key) && visited.get(key)! <= current.cost) continue;
+        visited.set(key, current.cost);
 
-        // 8-way movement
+        if (current.x === x1 && current.y === y1) {
+            return current.path;
+        }
+
+        if (maxCost !== undefined && current.cost > maxCost) continue;
+
         for (let dx = -1; dx <= 1; dx++) {
             for (let dy = -1; dy <= 1; dy++) {
                 if (dx === 0 && dy === 0) continue;
-                const nx = x + dx;
-                const ny = y + dy;
-                const key = `${nx},${ny}`;
+                const nx = current.x + dx;
+                const ny = current.y + dy;
+                
+                if (nx < 0 || nx >= map.width || ny < 0 || ny >= map.height) continue;
 
-                if (nx >= 0 && nx < map.width && ny >= 0 && ny < map.height && !visited.has(key)) {
-                    const tile = map.tiles.find(t => t.x === nx && t.y === ny);
-                    // Pathfinding should respect obstacles and other units
-                    if (tile && tile.type === 'walkable' && !tile.occupantId) {
-                        visited.add(key);
-                        queue.push({x: nx, y: ny, path: [...path, {x: nx, y: ny}]});
-                    } else if (nx === x1 && ny === y1 && tile?.occupantId) {
-                        // Can target an occupied tile but cannot end there (already handled by queue)
-                        visited.add(key);
-                    }
-                }
+                const tile = map.tiles.find(t => t.x === nx && t.y === ny);
+                if (!tile) continue;
+
+                // Optimistic pathing: Hidden obstacles are assumed walkable
+                if (tile.isVisible && tile.type === 'obstacle') continue;
+                
+                // Blocked by known occupants
+                if (tile.isVisible && tile.occupantId && !(nx === x1 && ny === y1)) continue;
+
+                const stepCost = (dx !== 0 && dy !== 0) ? 1.414 : 1.0;
+                const nextCost = current.cost + stepCost;
+
+                pq.push({
+                    x: nx,
+                    y: ny,
+                    cost: nextCost,
+                    path: [...current.path, {x: nx, y: ny, cost: nextCost}]
+                });
             }
         }
     }
+
     return null;
 }
 
-export function attemptMove(unit: Unit, map: MapGrid, targetCoords: { x: number, y: number }): { success: boolean, message: string, path?: {x: number, y: number}[] } {
+/**
+ * Validates a movement and calculates the path, but does NOT execute the move logic.
+ * Execution is handled incrementally by the UI to allow for scouting revelations.
+ */
+export function validateMove(unit: Unit, map: MapGrid, targetCoords: { x: number, y: number }): { success: boolean, message: string, path?: {x: number, y: number, cost: number}[], tuCost?: number } {
     if (unit.currentTU <= 0) {
         return { success: false, message: "Not enough Time Units (TU)!" };
     }
@@ -56,35 +89,26 @@ export function attemptMove(unit: Unit, map: MapGrid, targetCoords: { x: number,
         return { success: false, message: "No path to destination!" };
     }
 
-    const totalDistance = path.length;
-    // Sprint bonus: 2-TU move gives +1 range over two 1-TU moves
-    const sprintRange = unit.moveRange * 2 + 1;
-    
-    let tuCost: number;
-    if (totalDistance <= unit.moveRange) {
-        tuCost = 1;
-    } else if (totalDistance <= sprintRange) {
-        tuCost = 2;
-    } else {
+    // Check if target is a known obstacle
+    const endTile = map.tiles.find(t => t.x === targetCoords.x && t.y === targetCoords.y);
+    if (endTile?.isVisible && endTile.type === 'obstacle') {
+        return { success: false, message: "Cannot move into a visible obstacle!" };
+    }
+
+    const totalCost = path.length > 0 ? path[path.length - 1].cost : 0;
+    const singleMoveRange = unit.moveRange;
+    const maxRange = (unit.currentTU === 1) ? singleMoveRange : (singleMoveRange * 2 + 1);
+
+    if (totalCost > maxRange) {
         return { success: false, message: "Target is too far!" };
     }
 
+    let tuCost = (totalCost <= singleMoveRange) ? 1 : 2;
     if (tuCost > unit.currentTU) {
-        return { success: false, message: `Target is too far for remaining TU (${tuCost} TU required, have ${unit.currentTU})` };
+         return { success: false, message: `Not enough TUs for that move (${tuCost} required).` };
     }
 
-    // Execute Move
-    const oldTile = map.tiles.find(t => t.x === unit.currentX && t.y === unit.currentY);
-    if (oldTile) oldTile.occupantId = null;
-
-    unit.currentX = targetCoords.x;
-    unit.currentY = targetCoords.y;
-    unit.currentTU -= tuCost;
-
-    const newTile = map.tiles.find(t => t.x === unit.currentX && t.y === unit.currentY);
-    if (newTile) newTile.occupantId = unit.id;
-
-    return { success: true, message: `${unit.name} moved to (${targetCoords.x}, ${targetCoords.y}).`, path };
+    return { success: true, message: "Valid path found.", path, tuCost };
 }
 
 /**
@@ -149,7 +173,7 @@ export function executeSkill(actingUnit: Unit, skill: Skill, target: any, map: M
         const distance = getDistance(actingUnit.currentX, actingUnit.currentY, targetX, targetY);
         
         if (distance > skill.range) {
-            return { success: false, message: `Target is out of range for ${skill.name} (Distance: ${distance}, Range: ${skill.range}).` };
+            return { success: false, message: `Target is out of range for ${skill.name} (Distance: ${distance.toFixed(1)}, Range: ${skill.range}).` };
         }
     }
 
@@ -174,8 +198,21 @@ export function handlePlayerAction(actingUnit: Unit, map: MapGrid, actionPayload
     }
 
     switch (actionPayload.type) {
+        // 'move' is now handled incrementally by the UI, but we keep the logic here for validation or AI
         case 'move':
-            return attemptMove(actingUnit, map, actionPayload.target);
+            const validation = validateMove(actingUnit, map, actionPayload.target);
+            if (!validation.success) return validation;
+            
+            // For now, if called via handlePlayerAction, we'll do the teleport to keep backward compatibility
+            // but the UI will eventually call its own loop.
+            const oldTile = map.tiles.find(t => t.x === actingUnit.currentX && t.y === actingUnit.currentY);
+            if (oldTile) oldTile.occupantId = null;
+            actingUnit.currentX = actionPayload.target.x;
+            actingUnit.currentY = actionPayload.target.y;
+            actingUnit.currentTU -= validation.tuCost!;
+            const newTile = map.tiles.find(t => t.x === actingUnit.currentX && t.y === actingUnit.currentY);
+            if (newTile) newTile.occupantId = actingUnit.id;
+            return { success: true, message: `${actingUnit.name} moved.` };
 
         case 'skill':
             const skill = actingUnit.learnedSkills.find(s => s.id === actionPayload.skillId);
