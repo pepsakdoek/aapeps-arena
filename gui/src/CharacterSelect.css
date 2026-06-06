@@ -1,0 +1,113 @@
+.char-select {
+    width: 100%;
+    height: 100%;
+    background: radial-gradient(circle at center, #1a1a3a 0%, #050510 100%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 40px 20px;
+    box-sizing: border-box;
+    color: #00f2ff;
+}
+
+.class-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 30px;
+    width: 100%;
+    max-width: 1000px;
+    margin-top: 40px;
+    flex: 1;
+}
+
+.class-card {
+    background: rgba(0, 242, 255, 0.05);
+    border: 2px solid rgba(0, 242, 255, 0.2);
+    padding: 30px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    position: relative;
+}
+
+.class-card:hover {
+    background: rgba(0, 242, 255, 0.1);
+    border-color: #00f2ff;
+    transform: translateY(-5px);
+}
+
+.class-card.active {
+    border-color: #00ff64;
+    background: rgba(0, 255, 100, 0.1);
+    box-shadow: 0 0 20px rgba(0, 255, 100, 0.2);
+}
+
+.class-card h3 {
+    font-size: 1.8rem;
+    margin: 0 0 10px 0;
+    letter-spacing: 4px;
+}
+
+.class-card .desc {
+    color: #aa3bff;
+    font-weight: bold;
+    margin-bottom: 20px;
+}
+
+.stats-preview {
+    list-style: none;
+    padding: 0;
+    font-size: 0.9rem;
+    text-align: left;
+    display: inline-block;
+}
+
+.stats-preview li {
+    margin: 5px 0;
+}
+
+.check-mark {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    font-size: 0.7rem;
+    background: #00ff64;
+    color: #050510;
+    padding: 2px 8px;
+    font-weight: bold;
+}
+
+.selection-footer {
+    width: 100%;
+    max-width: 600px;
+    text-align: center;
+    margin-top: 40px;
+}
+
+.selection-footer p {
+    font-weight: bold;
+    font-size: 1.2rem;
+    margin-bottom: 20px;
+}
+
+.footer-btns {
+    display: flex;
+    gap: 20px;
+}
+
+.footer-btns button {
+    flex: 1;
+}
+
+@media (max-width: 600px) {
+    .class-grid {
+        grid-template-columns: 1fr 1fr;
+        gap: 15px;
+    }
+    .class-card {
+        padding: 15px;
+    }
+    .class-card h3 {
+        font-size: 1.2rem;
+    }
+}

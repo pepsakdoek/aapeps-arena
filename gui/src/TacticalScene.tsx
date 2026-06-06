@@ -137,14 +137,19 @@ const TacticalScene: React.FC<TacticalSceneProps> = ({ map, playerUnits, enemyUn
         mats.obstacle.diffuseColor = new Color3(0.4, 0.4, 0.4);
         mats.fog.diffuseColor = new Color3(0.3, 0.3, 0.5);
         mats.fog.alpha = 0.5;
+        mats.fog.specularColor = new Color3(0, 0, 0);
+
         mats.blue.diffuseColor = new Color3(0.2, 0.4, 1.0);
         mats.blue.emissiveColor = new Color3(0, 0.2, 0.5);
         mats.yellow.diffuseColor = new Color3(1.0, 0.8, 0.2);
         mats.yellow.emissiveColor = new Color3(0.5, 0.4, 0);
         mats.red.diffuseColor = new Color3(1.0, 0.2, 0.2);
         mats.red.emissiveColor = new Color3(0.5, 0, 0);
+
         mats.hidden.diffuseColor = new Color3(0, 0, 0);
+        mats.hidden.specularColor = new Color3(0, 0, 0);
         mats.hidden.alpha = 0.1;
+
         mats.path.diffuseColor = new Color3(0.6, 0.6, 0.6);
         mats.path.alpha = 0.5;
         mats.cloud.diffuseColor = new Color3(0.3, 0.3, 0.3);

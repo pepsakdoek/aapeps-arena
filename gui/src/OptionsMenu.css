@@ -1,0 +1,87 @@
+.options-menu {
+    width: 100%;
+    height: 100%;
+    background: radial-gradient(circle at center, #1a1a3a 0%, #050510 100%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: #00f2ff;
+    padding: 20px;
+    box-sizing: border-box;
+}
+
+.options-list {
+    width: 100%;
+    max-width: 500px;
+    display: flex;
+    flex-direction: column;
+    gap: 30px;
+    margin-bottom: 60px;
+}
+
+.option-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: rgba(0, 242, 255, 0.05);
+    padding: 15px 25px;
+    border-left: 4px solid #aa3bff;
+}
+
+.option-row .label {
+    font-weight: bold;
+    letter-spacing: 2px;
+}
+
+.toggle-btn {
+    background: transparent;
+    border: 2px solid;
+    padding: 8px 20px;
+    font-weight: bold;
+    cursor: pointer;
+    min-width: 120px;
+    transition: all 0.3s;
+}
+
+.toggle-btn.on {
+    border-color: #00ff64;
+    color: #00ff64;
+    box-shadow: 0 0 10px rgba(0, 255, 100, 0.3);
+}
+
+.toggle-btn.off {
+    border-color: #ff4444;
+    color: #ff4444;
+}
+
+.choice-group {
+    display: flex;
+    gap: 10px;
+}
+
+.choice-group button {
+    background: transparent;
+    border: 1px solid #00f2ff;
+    color: #00f2ff;
+    padding: 5px 15px;
+    cursor: pointer;
+}
+
+.choice-group button.active {
+    background: #00f2ff;
+    color: #050510;
+    box-shadow: 0 0 15px rgba(0, 242, 255, 0.5);
+}
+
+.menu-btn.back {
+    border-color: #aa3bff;
+    color: #aa3bff;
+    max-width: 300px;
+    width: 100%;
+}
+
+.menu-btn.back:hover {
+    background: #aa3bff;
+    color: #fff;
+}

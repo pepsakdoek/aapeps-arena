@@ -251,3 +251,24 @@ button.active {
   box-shadow: 0 0 10px #ffcc00;
 }
 
+.menu-exit-btn {
+  pointer-events: auto;
+  background: rgba(170, 59, 255, 0.2);
+  border: 1px solid #aa3bff;
+  color: #aa3bff;
+  padding: 5px 15px;
+  font-size: 0.7rem;
+  font-weight: bold;
+  letter-spacing: 2px;
+  cursor: pointer;
+  height: fit-content;
+  align-self: flex-start;
+  margin-left: 20px;
+}
+
+.menu-exit-btn:hover {
+  background: #aa3bff;
+  color: #fff;
+  box-shadow: 0 0 15px rgba(170, 59, 255, 0.5);
+}
+

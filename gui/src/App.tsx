@@ -2,16 +2,21 @@ import { useState, useEffect, useCallback } from 'react'
 import './App.css'
 import TacticalScene from './TacticalScene'
 import ProgressionPanel from './ProgressionPanel'
+import MainMenu from './MainMenu'
+import OptionsMenu from './OptionsMenu'
+import CharacterSelect from './CharacterSelect'
 import { generateBasicMap } from './core/map_generator'
 import { initializeCombat, nextTurn, updateVisibility } from './core/game_manager'
 import type { CombatState as CombatStateType } from './core/game_manager'
-import type { Unit, Skill } from './core/game_models'
+import type { Unit, Skill, UnitClass } from './core/game_models'
 import { CLASS_TEMPLATES, fighterSkills, mageSkills, assassinSkills, enchanterSkills, basicMeleeAttack } from './core/game_models'
 import { handlePlayerAction, validateMove } from './core/combat_engine'
 
 type ActionMode = 'IDLE' | 'MOVE' | 'SKILL' | 'CONFIRM_MOVE';
+type GameView = 'MAIN_MENU' | 'OPTIONS' | 'CHAR_SELECT' | 'COMBAT';
 
 function App() {
+  const [view, setView] = useState<GameView>('MAIN_MENU')
   const [combatState, setCombatState] = useState<CombatStateType | null>(null)
   const [logs, setLogs] = useState<string[]>([])
   const [actionMode, setActionMode] = useState<ActionMode>('IDLE')
@@ -20,12 +25,27 @@ function App() {
   const [isProgressionOpen, setIsProgressionOpen] = useState(false)
   const [isProcessing, setIsProcessing] = useState(false)
 
+  // Settings with persistence
+  const [settings, setSettings] = useState(() => {
+    const saved = localStorage.getItem('xcom_settings');
+    return saved ? JSON.parse(saved) : { sound: true, music: true, quality: 'high' };
+  });
+
   useEffect(() => {
-    const spawnPoints = [{x: 1, y: 1}, {x: 10, y: 10}];
-    const map = generateBasicMap(12, 12, spawnPoints);
+    localStorage.setItem('xcom_settings', JSON.stringify(settings));
+  }, [settings]);
+
+  const startNewGame = (selectedClasses: UnitClass[]) => {
+    const spawnPoints = [{x: 1, y: 1}, {x: 2, y: 1}, {x: 1, y: 2}, {x: 2, y: 2}]; // Player spawn zone
+    const enemySpawn = {x: 10, y: 10};
+    const map = generateBasicMap(12, 12, [...spawnPoints, enemySpawn]);
     
-    const createUnit = (id: string, name: string, charClass: any, skills: any, x: number, y: number): Unit => {
+    const createUnit = (id: string, name: string, charClass: UnitClass, x: number, y: number): Unit => {
       const template = CLASS_TEMPLATES[charClass];
+      const classSkills = charClass === 'Fighter' ? fighterSkills : 
+                          charClass === 'Mage' ? mageSkills : 
+                          charClass === 'Assassin' ? assassinSkills : enchanterSkills;
+
       return {
         id,
         name,
@@ -44,57 +64,46 @@ function App() {
         currentTU: 2,
         currentX: x,
         currentY: y,
-        learnedSkills: [basicMeleeAttack, ...skills],
+        learnedSkills: [basicMeleeAttack, ...classSkills],
         activePassives: [],
         statusEffects: [],
         equipment: { weapon: null, armor: null, rings: [null, null], footwear: null }
       };
     };
 
-    const hero = createUnit('player_01', 'Grom', 'Fighter', fighterSkills, 1, 1);
-    const enemy = createUnit('enemy_01', 'Shadow Mage', 'Mage', mageSkills, 10, 10);
+    const heroes = selectedClasses.map((c, i) => createUnit(`player_${i}`, `Hero ${i+1}`, c, spawnPoints[i].x, spawnPoints[i].y));
+    const enemy = createUnit('enemy_01', 'Shadow Mage', 'Mage', enemySpawn.x, enemySpawn.y);
 
-    const initialState = initializeCombat([hero], [enemy], map);
+    const initialState = initializeCombat(heroes, [enemy], map);
     setCombatState(initialState);
-    setLogs(["Welcome to XCom Fantasy!", "Select an action below."]);
-  }, [])
+    setLogs(["Expedition Started.", "Eliminate all threats."]);
+    setView('COMBAT');
+  };
 
   const executeIncrementalMove = async (unit: Unit, path: {x: number, y: number, cost: number}[], tuCost: number) => {
     if (!combatState) return;
     setIsProcessing(true);
     
     let workingState = { ...combatState };
-    
-    // 1. Clear start occupancy
     const startTile = workingState.map.tiles.find(t => t.x === unit.currentX && t.y === unit.currentY);
     if (startTile) startTile.occupantId = null;
 
-    // 2. Step through path
     for (let i = 0; i < path.length; i++) {
         const step = path[i];
-        
-        // Update position logically
         unit.currentX = step.x;
         unit.currentY = step.y;
         
-        // Update visibility after each step
         updateVisibility(workingState);
 
-        // Check for scouting revelation: Did we just reveal an obstacle on the NEXT step?
         if (i < path.length - 1) {
             const nextStep = path[i+1];
             const nextTile = workingState.map.tiles.find(t => t.x === nextStep.x && t.y === nextStep.y);
-            if (nextTile && nextTile.isVisible && nextTile.type === 'obstacle') {
-                setLogs(prev => [...prev, `[SYSTEM] ${unit.name} stopped! Hidden obstacle revealed.`]);
-                break; // Stop at current step
-            }
-            if (nextTile && nextTile.isVisible && nextTile.occupantId) {
-                setLogs(prev => [...prev, `[SYSTEM] ${unit.name} stopped! Hidden enemy revealed.`]);
+            if (nextTile && nextTile.isVisible && (nextTile.type === 'obstacle' || nextTile.occupantId)) {
+                setLogs(prev => [...prev, `[SYSTEM] ${unit.name} stopped! Block revealed.`]);
                 break;
             }
         }
 
-        // Trigger React Update for 3D animation and Fog reveal
         setCombatState({ 
             ...workingState, 
             playerUnits: workingState.playerUnits.map(u => u.id === unit.id ? { ...unit } : { ...u }),
@@ -105,63 +114,55 @@ function App() {
         await new Promise(r => setTimeout(r, 150));
     }
 
-    // 3. Finalize occupancy and TU
     const finalTile = workingState.map.tiles.find(t => t.x === unit.currentX && t.y === unit.currentY);
     if (finalTile) finalTile.occupantId = unit.id;
     unit.currentTU -= tuCost;
 
-    // 4. Final state sync
     const finalState = {
         ...workingState,
         playerUnits: workingState.playerUnits.map(u => u.id === unit.id ? { ...unit } : { ...u }),
         enemyUnits: workingState.enemyUnits.map(u => ({ ...u }))
     };
     
-    // If unit is out of TUs, end turn
     if (unit.currentTU <= 0) {
-        setLogs(prev => [...prev, `${unit.name} is out of TUs.`]);
+        setLogs(prev => [...prev, `${unit.name} exhausted.`]);
         const turnResult = nextTurn(finalState);
         setCombatState({ ...turnResult.state });
         setLogs(prev => [...prev, ...turnResult.messages]);
     } else {
         setCombatState(finalState);
     }
-
     setIsProcessing(false);
   };
 
   const processTurns = useCallback(async (state: CombatStateType) => {
     if (state.isBattleOver || isProcessing) return;
-    
     setIsProcessing(true);
     let currentState = { ...state };
 
     while (!currentState.isBattleOver) {
         const currentUnit = currentState.turnOrder[currentState.currentTurnIndex];
         const isPlayer = currentState.playerUnits.some(p => p.id === currentUnit.id);
-
         if (isPlayer && currentUnit.currentHp > 0) break;
 
         const result = nextTurn(currentState);
         currentState = { ...result.state };
-        
         await new Promise(r => setTimeout(r, 800));
         setCombatState({ ...currentState });
         setLogs(prev => [...prev, ...result.messages]);
     }
-
     setIsProcessing(false);
   }, [isProcessing]);
 
   useEffect(() => {
-    if (combatState && !combatState.isBattleOver && !isProcessing) {
+    if (view === 'COMBAT' && combatState && !combatState.isBattleOver && !isProcessing) {
         const currentUnit = combatState.turnOrder[combatState.currentTurnIndex];
         const isPlayer = combatState.playerUnits.some(p => p.id === currentUnit.id);
         if (!isPlayer || currentUnit.currentHp <= 0) {
             processTurns(combatState);
         }
     }
-  }, [combatState, isProcessing, processTurns]);
+  }, [view, combatState, isProcessing, processTurns]);
 
   const handleTileClick = useCallback(async (x: number, y: number) => {
     if (!combatState || combatState.isBattleOver || isProgressionOpen || isProcessing) return;
@@ -176,7 +177,6 @@ function App() {
       const currentUnit = combatState.turnOrder[combatState.currentTurnIndex];
       const targetUnit = [...combatState.playerUnits, ...combatState.enemyUnits].find(u => u.currentX === x && u.currentY === y);
       const action = { type: 'skill', skillId: selectedSkillId, target: targetUnit || { x, y } };
-      
       const result = handlePlayerAction(currentUnit, combatState.map, action);
       executeActionSuccess(result, currentUnit);
     }
@@ -185,7 +185,6 @@ function App() {
   const confirmMove = () => {
     if (!combatState || !pendingMoveCoords) return;
     const currentUnit = combatState.turnOrder[combatState.currentTurnIndex];
-    
     const validation = validateMove(currentUnit, combatState.map, pendingMoveCoords);
     if (validation.success && validation.path) {
         setActionMode('IDLE');
@@ -205,22 +204,16 @@ function App() {
       setSelectedSkillId(null);
       setPendingMoveCoords(null);
       
-      const updatedPlayerUnits = combatState.playerUnits.map(u => ({ ...u }));
-      const updatedEnemyUnits = combatState.enemyUnits.map(u => ({ ...u }));
       const newState = { 
         ...combatState, 
-        playerUnits: updatedPlayerUnits, 
-        enemyUnits: updatedEnemyUnits,
-        turnOrder: combatState.turnOrder.map(u => {
-            const found = [...updatedPlayerUnits, ...updatedEnemyUnits].find(nu => nu.id === u.id);
-            return found || { ...u };
-        })
+        playerUnits: combatState.playerUnits.map(u => ({ ...u })), 
+        enemyUnits: combatState.enemyUnits.map(u => ({ ...u })),
+        turnOrder: combatState.turnOrder.map(u => ({ ...u }))
       };
 
       updateVisibility(newState);
 
       if (currentUnit.currentTU <= 0) {
-          setLogs(prev => [...prev, `${currentUnit.name} is out of TUs. Ending turn.`]);
           const turnResult = nextTurn(newState);
           setCombatState({ ...turnResult.state });
           setLogs(prev => [...prev, ...turnResult.messages]);
@@ -250,16 +243,33 @@ function App() {
     setLogs(prev => [...prev, ...result.messages]);
   };
 
-  const handleUnitUpdate = (updatedUnit: Unit) => {
-    if (!combatState) return;
-    const newPlayerUnits = combatState.playerUnits.map(u => u.id === updatedUnit.id ? updatedUnit : u);
-    const newTurnOrder = combatState.turnOrder.map(u => u.id === updatedUnit.id ? updatedUnit : u);
-    setCombatState({ ...combatState, playerUnits: newPlayerUnits, turnOrder: newTurnOrder });
-  };
-
   const currentUnit = combatState?.turnOrder[combatState.currentTurnIndex];
   const isPlayerTurn = combatState && currentUnit && combatState.playerUnits.some(p => p.id === currentUnit.id);
-  const heroUnit = combatState?.playerUnits[0];
+  const activeHero = isPlayerTurn ? currentUnit : combatState?.playerUnits[0];
+
+  if (view === 'MAIN_MENU') {
+    return <MainMenu 
+        onNewGame={() => setView('CHAR_SELECT')} 
+        onResume={() => setView('COMBAT')} 
+        onOptions={() => setView('OPTIONS')} 
+        hasSave={!!combatState} 
+    />;
+  }
+
+  if (view === 'OPTIONS') {
+    return <OptionsMenu 
+        settings={settings} 
+        onUpdate={(k, v) => setSettings({...settings, [k]: v})} 
+        onBack={() => setView('MAIN_MENU')} 
+    />;
+  }
+
+  if (view === 'CHAR_SELECT') {
+    return <CharacterSelect 
+        onSelect={startNewGame} 
+        onBack={() => setView('MAIN_MENU')} 
+    />;
+  }
 
   return (
     <div className="app-container">
@@ -287,8 +297,8 @@ function App() {
                 )}
                 <div className="tu-container">
                     <span className="tu-label">TU:</span>
-                    {Array.from({ length: currentUnit.totalTU }).map((_, i) => (
-                        <div key={i} className={`tu-pip ${i < currentUnit.currentTU ? 'filled' : ''}`}></div>
+                    {Array.from({ length: currentUnit.totalTU || 2 }).map((_, i) => (
+                        <div key={i} className={`tu-pip ${i < (currentUnit.currentTU ?? 0) ? 'filled' : ''}`}></div>
                     ))}
                 </div>
               </div>
@@ -309,6 +319,7 @@ function App() {
             </>
           )}
         </div>
+        <button className="menu-exit-btn" onClick={() => setView('MAIN_MENU')}>PAUSE</button>
       </div>
 
       <div className="viewport">
@@ -326,10 +337,17 @@ function App() {
         )}
       </div>
 
-      {isProgressionOpen && heroUnit && (
+      {isProgressionOpen && activeHero && (
         <ProgressionPanel 
-            unit={heroUnit} 
-            onUpdate={handleUnitUpdate} 
+            unit={activeHero} 
+            onUpdate={(u) => {
+                const newState = {
+                    ...combatState!,
+                    playerUnits: combatState!.playerUnits.map(p => p.id === u.id ? u : p),
+                    turnOrder: combatState!.turnOrder.map(p => p.id === u.id ? u : p)
+                };
+                setCombatState(newState);
+            }} 
             onClose={() => setIsProgressionOpen(false)} 
         />
       )}
@@ -386,7 +404,7 @@ function App() {
             >
                 {isPlayerTurn ? "End Turn" : "Wait for AI..."}
             </button>
-            <button className="prog-toggle-btn" onClick={() => setIsProgressionOpen(true)}>Character</button>
+            <button className="prog-toggle-btn" onClick={() => setIsProgressionOpen(true)}>Squad</button>
           </div>
         )}
 
