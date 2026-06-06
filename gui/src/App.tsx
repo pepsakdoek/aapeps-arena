@@ -31,6 +31,22 @@ function App() {
     return saved ? JSON.parse(saved) : { sound: true, music: true, quality: 'high' };
   });
 
+  // Combat State persistence
+  useEffect(() => {
+    const savedCombat = localStorage.getItem('xcom_battle_state');
+    if (savedCombat) {
+        setCombatState(JSON.parse(savedCombat));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (combatState) {
+        localStorage.setItem('xcom_battle_state', JSON.stringify(combatState));
+    } else {
+        localStorage.removeItem('xcom_battle_state');
+    }
+  }, [combatState]);
+
   useEffect(() => {
     localStorage.setItem('xcom_settings', JSON.stringify(settings));
   }, [settings]);
@@ -76,7 +92,7 @@ function App() {
 
     const initialState = initializeCombat(heroes, [enemy], map);
     setCombatState(initialState);
-    setLogs(["Expedition Started.", "Eliminate all threats."]);
+    setLogs(["Welcome to Aapep's Arena!", "Eliminate all threats."]);
     setView('COMBAT');
   };
 

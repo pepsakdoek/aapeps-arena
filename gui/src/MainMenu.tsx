@@ -12,7 +12,7 @@ const MainMenu: React.FC<MainMenuProps> = ({ onNewGame, onResume, onOptions, has
     return (
         <div className="main-menu">
             <div className="menu-header">
-                <h1>XCOM FANTASY</h1>
+                <h1>AAPEP'S ARENA</h1>
                 <p className="subtitle">ROGUE-LIKE TACTICS</p>
             </div>
 

@@ -60,3 +60,21 @@ Our system is **turn-based**. In the MOBA-inspired prompt, "Attack Speed" was me
 1.  **Action Multiplicity**: Update the combat loop to allow units with "Haste" to take two actions before the turn ends.
 2.  **Mage Combos**: Implement the "Vaporize" logic inside `executeSkill`.
 3.  **Visuals**: Add 3D indicators for status effects (e.g., a green ring for Poison).
+
+---
+
+## 📱 PWA & GitHub Pages Deployment
+
+### 1. Repository Setup
+The project is configured to host on GitHub Pages. The `base` path in `gui/vite.config.ts` is currently set to `/XCom-Claude-Gemma/`. **If your repository name is different, please update that line.**
+
+### 2. Automatic Deployment
+A GitHub Actions workflow is provided in `.github/workflows/deploy.yml`. 
+- **To Deploy:** Simply push your code to the `main` branch. GitHub will automatically build and host the `gui` folder.
+- **Pages Setting:** In your GitHub repo, go to **Settings -> Pages** and ensure "Build and deployment" is set to **GitHub Actions**.
+
+### 3. Installing as a PWA
+Once hosted on HTTPS (GitHub Pages), you can "install" the game on your mobile device:
+- **iOS (Safari):** Tap the **Share** button and select **"Add to Home Screen"**.
+- **Android (Chrome):** Tap the **Menu (3 dots)** and select **"Install App"**.
+The game will then run in a full-screen, standalone window without the browser UI.

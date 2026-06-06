@@ -1,5 +1,5 @@
 /**
- * @fileoverview Core data models for the XCom Fantasy Roguelike game.
+ * @fileoverview Core data models for Aapep's Arena.
  */
 
 export type UnitClass = 'Fighter' | 'Mage' | 'Assassin' | 'Enchanter';
