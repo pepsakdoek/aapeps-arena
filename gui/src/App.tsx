@@ -25,15 +25,15 @@ function App() {
   const [isProgressionOpen, setIsProgressionOpen] = useState(false)
   const [isProcessing, setIsProcessing] = useState(false)
 
-  // Settings with persistence
+  // Settings with persistence (with migration from old xcom_ keys)
   const [settings, setSettings] = useState(() => {
-    const saved = localStorage.getItem('xcom_settings');
+    const saved = localStorage.getItem('aapep_settings') || localStorage.getItem('xcom_settings');
     return saved ? JSON.parse(saved) : { sound: true, music: true, quality: 'high' };
   });
 
   // Combat State persistence
   useEffect(() => {
-    const savedCombat = localStorage.getItem('xcom_battle_state');
+    const savedCombat = localStorage.getItem('aapep_battle_state') || localStorage.getItem('xcom_battle_state');
     if (savedCombat) {
         setCombatState(JSON.parse(savedCombat));
     }
@@ -41,14 +41,14 @@ function App() {
 
   useEffect(() => {
     if (combatState) {
-        localStorage.setItem('xcom_battle_state', JSON.stringify(combatState));
+        localStorage.setItem('aapep_battle_state', JSON.stringify(combatState));
     } else {
-        localStorage.removeItem('xcom_battle_state');
+        localStorage.removeItem('aapep_battle_state');
     }
   }, [combatState]);
 
   useEffect(() => {
-    localStorage.setItem('xcom_settings', JSON.stringify(settings));
+    localStorage.setItem('aapep_settings', JSON.stringify(settings));
   }, [settings]);
 
   const startNewGame = (selectedClasses: UnitClass[]) => {

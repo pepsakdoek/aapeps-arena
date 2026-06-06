@@ -1,4 +1,4 @@
-# 📝 XCom Fantasy: Finer Details & Refinement TODO
+# 📝 Aapep's Arena: Finer Details & Refinement TODO
 
 This file tracks improvements and bugs identified during development, categorized by urgency.
 

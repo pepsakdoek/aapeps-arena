@@ -8,10 +8,10 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'pwa-icon.svg'],
+      includeAssets: ['favicon.svg', 'pwa-icon.svg', 'apple-touch-icon.png'],
       manifest: {
-        name: 'Aapep\'s Arena',
-        short_name: 'Aapep\'s Arena',
+        name: "Aapep's Arena",
+        short_name: "Aapep's Arena",
         description: '3D Tactical Fantasy Roguelike',
         theme_color: '#050510',
         background_color: '#050510',
@@ -34,7 +34,7 @@ export default defineConfig({
       }
     })
   ],
-  base: '/XCom-Claude-Gemma/', // Required for GitHub Pages
+  base: '/aapeps-arena/', // ✨ FIXED: Changed to match your live GitHub repository name
   build: {
     outDir: 'dist',
   }

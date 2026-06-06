@@ -1,4 +1,4 @@
-# Mighty Munching Aho Development Plan
+# Aapep's Arena Development Plan
 
 This document outlines a multi-phase development roadmap for the game, structured to ensure foundational mechanics are solid before adding complexity and polish. Each phase builds directly upon the successful completion of the previous one.
 

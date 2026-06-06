@@ -1,4 +1,4 @@
-# 🛠️ XCom Fantasy: Technical Documentation & Mechanics Review
+# 🛠️ Aapep's Arena: Technical Documentation & Mechanics Review
 
 ## 🏃 Running the Application
 
@@ -7,7 +7,7 @@
 - **NPM** (standard with Node.js)
 
 ### Installation & Launch
-1.  **Open a terminal** in the project root (`XCom-Claude-Gemma`).
+1.  **Open a terminal** in the project root (`AapepsArena`).
 2.  **Navigate to the GUI folder**:
     ```powershell
     cd gui
@@ -27,7 +27,7 @@
 ## ⚔️ Class Mechanics Overhaul (Current State)
 
 ### 🧩 The "TU" vs "Attack Speed" Implementation
-Our system is **turn-based**. In the MOBA-inspired prompt, "Attack Speed" was mentioned. In our engine, this translates to **Time Units (TU)** or **Action Economy** (as per XCom Games).
+Our system is **turn-based**. In the MOBA-inspired prompt, "Attack Speed" was mentioned. In our engine, this translates to **Time Units (TU)** or **Action Economy** (as per classic tactical games).
 
 **Proposed Implementation for "Speed" buffs:**
 - **Normal Turn**: A unit can perform 1 Movement and 1 Skill.
@@ -66,7 +66,7 @@ Our system is **turn-based**. In the MOBA-inspired prompt, "Attack Speed" was me
 ## 📱 PWA & GitHub Pages Deployment
 
 ### 1. Repository Setup
-The project is configured to host on GitHub Pages. The `base` path in `gui/vite.config.ts` is currently set to `/XCom-Claude-Gemma/`. **If your repository name is different, please update that line.**
+The project is configured to host on GitHub Pages. The `base` path in `gui/vite.config.ts` is currently set to `/aapeps-arena/`.
 
 ### 2. Automatic Deployment
 A GitHub Actions workflow is provided in `.github/workflows/deploy.yml`. 
